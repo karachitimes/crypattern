@@ -16,12 +16,15 @@
   const FRAME_INTERVAL_MS = 80;
   const MISSES_BEFORE_ROTATING = 4;
   const ROTATIONS = [0, 90, 270, 180];
-  const MAX_VIDEO_SECONDS = 20;
+  const MAX_VIDEO_SECONDS = 30;
 
   const MOUTH_OPEN_DELTA = 0.07;
   const MOUTH_IS_OPEN = 0.1;
   const MOUTH_WIDE_OPEN = 0.32;
   const EYES_SHUT = 0.14;
+  // Calm open eyes measured 0.52. Tightly shut newborn eyes can still measure 0.20-0.28, so that
+  // range is reported as "narrow or shut" instead of claiming to know.
+  const EYES_OPEN = 0.35;
   // Two photos of crying infants measured mouth 0.20-0.22, eyes 0.07-0.17, brow 0.29-0.73. Provisional.
   const DISTRESS_MOUTH = 0.17;
   const DISTRESS_EYES = 0.2;
@@ -89,6 +92,35 @@
     };
   }
 
+  function mouthState(mouthOpen) {
+    return mouthOpen >= MOUTH_WIDE_OPEN ? "wide" : mouthOpen >= MOUTH_IS_OPEN ? "open" : "closed";
+  }
+
+  function eyesState(eyeOpen) {
+    return eyeOpen < EYES_SHUT ? "shut" : eyeOpen < EYES_OPEN ? "narrow" : "open";
+  }
+
+  // The few points needed to draw the face later. Positions are shares of width and height; radii of width.
+  function describeShape(landmarks, width, height) {
+    const point = (i) => [landmarks[i].x, landmarks[i].y];
+    const middle = (a, b) => [(landmarks[a].x + landmarks[b].x) / 2, (landmarks[a].y + landmarks[b].y) / 2];
+    const dx = (a, b) => (landmarks[b].x - landmarks[a].x) * width;
+    const dy = (a, b) => (landmarks[b].y - landmarks[a].y) * height;
+    const half = (a, b) => Math.hypot(dx(a, b), dy(a, b)) / 2 / width;
+    return {
+      ratio: height / width,
+      center: middle(10, 152),
+      radius: half(10, 152),
+      eyes: [[point(33), point(133)], [point(362), point(263)]],
+      mouth: {
+        center: middle(13, 14),
+        halfWidth: half(61, 291),
+        halfHeight: half(13, 14),
+        angle: Math.atan2(dy(61, 291), dx(61, 291))
+      }
+    };
+  }
+
   // Babies lie sideways or upside down relative to the phone; try each quarter turn until a face appears.
   function createTracker(landmarker) {
     let rotationIdx = 0;
@@ -112,11 +144,11 @@
       misses = 0;
       const shapes = result.faceBlendshapes && result.faceBlendshapes[0];
       const measures = measureFace(landmarks, shapes && shapes.categories, width, height);
-      return measures ? { measures, landmarks } : null;
+      return measures ? { measures, shape: describeShape(landmarks, width, height) } : null;
     };
   }
 
-  // Follows a live <video>. onFrame receives landmarks (or null) so the page can draw the lips.
+  // Follows a live <video>. onFrame receives each measured frame so the page can draw it.
   async function startLive(videoEl, onFrame) {
     const detect = createTracker(await load());
     const frames = [];
@@ -129,9 +161,10 @@
       }
       const t = (performance.now() - startMs) / 1000;
       const hit = detect(videoEl, videoEl.videoWidth, videoEl.videoHeight);
-      frames.push({ t, m: hit ? hit.measures : null });
+      const frame = { t, m: hit ? hit.measures : null, shape: hit ? hit.shape : null };
+      frames.push(frame);
       if (onFrame) {
-        onFrame(hit ? hit.landmarks : null);
+        onFrame(frame);
       }
     }
     const timerId = setInterval(tick, FRAME_INTERVAL_MS);
@@ -192,7 +225,7 @@
           break;
         }
         const hit = detect(video, video.videoWidth, video.videoHeight);
-        frames.push({ t, m: hit ? hit.measures : null });
+        frames.push({ t, m: hit ? hit.measures : null, shape: hit ? hit.shape : null });
         if (onProgress) {
           onProgress(Math.min(1, t / limit));
         }
@@ -349,38 +382,12 @@
       mouthOpenShare: Number(share(seen, (f) => f.m.mouthOpen >= MOUTH_IS_OPEN).toFixed(3)),
       lipMoves: lipMoves.length,
       lipMovesBeforeCry,
+      eyesNarrowShare: Number(share(seen, (f) => f.m.eyeOpen < EYES_OPEN).toFixed(3)),
       eyesShutShare: Number(share(seen, eyesShut).toFixed(3)),
       widestMouth: Number(Math.max(...pick("mouthOpen")).toFixed(3)),
       observations,
       features
     };
-  }
-
-  const LIP_OUTLINE = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
-  const LIP_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
-
-  function drawLips(canvas, landmarks, color) {
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!landmarks) {
-      return;
-    }
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(2, canvas.width / 200);
-    for (const ring of [LIP_OUTLINE, LIP_INNER]) {
-      ctx.beginPath();
-      ring.forEach((idx, i) => {
-        const x = landmarks[idx].x * canvas.width;
-        const y = landmarks[idx].y * canvas.height;
-        if (i === 0) {
-          ctx.moveTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
-      });
-      ctx.closePath();
-      ctx.stroke();
-    }
   }
 
   globalScope.CryPatternFace = {
@@ -391,6 +398,8 @@
     startLive,
     readVideoFile,
     summarize,
-    drawLips
+    createLoudnessTest,
+    mouthState,
+    eyesState
   };
 })(typeof window !== "undefined" ? window : globalThis);

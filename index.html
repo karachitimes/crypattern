@@ -135,6 +135,23 @@
             <div id="context-notes-list" class="muted" style="margin-top: 8px;"></div>
           </div>
 
+          <div id="replay-box" class="replay-box" hidden>
+            <p class="card-title" style="font-size: 0.94rem;">Watch the Cry, Measured</p>
+            <div id="replay-stage" class="camera-stage replay-stage">
+              <video id="replay-video" controls playsinline></video>
+              <canvas id="replay-overlay" aria-hidden="true"></canvas>
+            </div>
+            <p id="replay-caption" class="replay-caption"></p>
+            <canvas id="replay-sound" class="replay-sound" width="900" height="240" aria-hidden="true"></canvas>
+            <div class="record-status">
+              <span class="muted">Blue: the sound. Orange: its pitch.</span>
+              <span id="replay-pitch">—</span>
+            </div>
+            <audio id="replay-audio" controls></audio>
+            <ol id="replay-moments" class="replay-moments"></ol>
+            <p class="muted">These are measurements, not a translation. No app can turn a cry into sentences.</p>
+          </div>
+
           <div id="face-result" class="face-result" hidden>
             <p class="card-title" style="font-size: 0.94rem;">What the Face Showed</p>
             <p id="face-summary" class="muted"></p>
@@ -358,6 +375,7 @@
   <script src="./classifier.js"></script>
   <script src="./cry-detector.js"></script>
   <script src="./face-reader.js"></script>
+  <script src="./cry-replay.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

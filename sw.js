@@ -14,6 +14,7 @@ const PRECACHE_URLS = [
   "./classifier.js",
   "./cry-detector.js",
   "./face-reader.js",
+  "./cry-replay.js",
   "./app.js",
   "./manifest.json",
   "./icon-192.png",

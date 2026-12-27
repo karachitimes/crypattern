@@ -7,6 +7,7 @@
   const Classifier = window.CryPatternClassifier;
   const FaceReader = window.CryPatternFace;
   const CryDetector = window.CryPatternDetector;
+  const Replay = window.CryPatternReplay;
 
   const state = {
     settings: Object.assign({}, DB.DEFAULT_SETTINGS),
@@ -27,6 +28,7 @@
     pendingAnalysis: null,
     pendingPrediction: null,
     pendingFace: null,
+    replay: null,
     faceSession: null,
     isStarting: false,
     previewObjectUrl: null,
@@ -133,6 +135,7 @@
 
   function clearPreviewAudio() {
     const audioEl = el("preview-audio");
+    state.replay.clear();
     if (state.previewObjectUrl) {
       URL.revokeObjectURL(state.previewObjectUrl);
       state.previewObjectUrl = null;
@@ -522,10 +525,10 @@
       return;
     }
     summaryEl.textContent =
-      t("Face seen {seen}% of the time. Mouth open {open}%, eyes shut {shut}%.", {
+      t("Face seen {seen}% of the time. Mouth open {open}%, eyes narrow or shut {shut}%.", {
         seen: Math.round(face.coverage * 100),
         open: Math.round(face.mouthOpenShare * 100),
-        shut: Math.round(face.eyesShutShare * 100)
+        shut: Math.round(face.eyesNarrowShare * 100)
       });
 
     const items = face.observations.length
@@ -1037,6 +1040,14 @@
 
       setPreviewAudio(blob);
       renderAnalysisResult();
+      state.replay.show({
+        url: state.previewObjectUrl,
+        isVideo: source === "upload" && blob.type.startsWith("video/"),
+        frames: faceFrames,
+        sound: analysis.picture,
+        envelope: analysis.envelope,
+        isCry: analysis.isCryLikely
+      });
       el("record-state-text").textContent = t("Analysis complete — confirm or label below");
       el("analysis-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
@@ -1078,10 +1089,9 @@
     await video.play();
     overlay.width = video.videoWidth || 640;
     overlay.height = video.videoHeight || 480;
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-    state.faceSession = await FaceReader.startLive(video, (landmarks) => {
-      FaceReader.drawLips(overlay, landmarks, accent);
-      el("camera-hint").textContent = landmarks
+    state.faceSession = await FaceReader.startLive(video, (frame) => {
+      Replay.drawFace(overlay, frame);
+      el("camera-hint").textContent = frame.shape
         ? t("Face found: reading lips, eyes and brows")
         : t("Looking for the baby's face…");
     });
@@ -1543,6 +1553,7 @@
       setLanguage(state.settings.language);
       updateConnectionStatus();
       renderAll();
+      state.replay.refresh();
     });
 
     el("setting-save-audio").addEventListener("change", async (e) => {
@@ -1587,6 +1598,17 @@
 
   async function init() {
     collectStaticTexts(document.body);
+    state.replay = Replay.createPlayer({
+      box: el("replay-box"),
+      stage: el("replay-stage"),
+      video: el("replay-video"),
+      audio: el("replay-audio"),
+      overlay: el("replay-overlay"),
+      sound: el("replay-sound"),
+      caption: el("replay-caption"),
+      pitch: el("replay-pitch"),
+      list: el("replay-moments")
+    });
     updateConnectionStatus();
     clearIdleCanvas();
     wireEvents();

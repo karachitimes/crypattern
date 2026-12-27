@@ -6,6 +6,7 @@ CryPattern is a zero-server, offline-capable Progressive Web App (PWA) that lear
 All files sit directly in the root directory so you can upload them to GitHub Pages in one step (no `npm install`, no build tools required):
 - `index.html`, `styles.css`, `app.js` — App interface and workflows
 - `i18n.js` — English and Roman Urdu texts (switch in **Settings → Language**)
+- `cry-replay.js` — Plays a clip back with face lines, sound picture, pitch and measured moments
 - `tests/` — Open `tests/index.html` in a browser to run the checks; it uses its own database
 - `db.js` — IndexedDB schema `crypattern_db` v1 (`profiles`, `samples`, `models`, `settings`)
 - `audio-features.js` — Local Web Audio DSP Stage 1 cry gate + 35-feature MFCC/pitch/prosody extractor

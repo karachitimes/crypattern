@@ -128,8 +128,8 @@
     "Babies do not form words with their lips, so this describes signs, not sentences.": "Bachay honton se lafz nahi banate. Yeh nishaniyan hain, jumlay nahi.",
     "The baby's face was not visible long enough to read. Hold the phone closer, in good light, with the whole face in view.":
       "Chehra itni der nazar nahi aaya ke parha ja sake. Phone qareeb rakhen, roshni achi ho aur poora chehra samne ho.",
-    "Face seen {seen}% of the time. Mouth open {open}%, eyes shut {shut}%.":
-      "Chehra {seen}% waqt nazar aaya. Munh {open}% waqt khula, aankhen {shut}% waqt band.",
+    "Face seen {seen}% of the time. Mouth open {open}%, eyes narrow or shut {shut}%.":
+      "Chehra {seen}% waqt nazar aaya. Munh {open}% waqt khula, aankhen {shut}% waqt tang ya band.",
     "Lips opened and closed {count} times without sound": "Hont {count} dafa bina awaz ke khule aur band hue",
     "Lips opened and closed {count} times without sound ({before} before crying began)": "Hont {count} dafa bina awaz ke khule aur band hue ({before} dafa rone se pehle)",
     "Possible early hunger cue. Check when the last feed was.": "Bhook ka mumkin ibtidai ishara. Dekhen aakhri dafa doodh kab piya tha.",
@@ -142,6 +142,27 @@
       "Bacha bohat pareshan hai. Aisa chehra dard mein hota hai, magar doosri pareshani mein bhi, is liye wajah is se pata nahi chalti. Bachay ko aur neeche di gayi khatray ki nishaniyan dekhen.",
     "No clear face sign": "Chehre par koi saaf nishani nahi",
     "This does not mean nothing is wrong. A calm face does not rule out pain.": "Is ka matlab yeh nahi ke sab theek hai. Pur-sukoon chehre ke saath bhi dard ho sakta hai.",
+
+    // Replay
+    "Watch the Cry, Measured": "Rona dekhen, naap ke saath",
+    "Blue: the sound. Orange: its pitch.": "Neela: awaz. Narangi: awaz ka sur.",
+    "These are measurements, not a translation. No app can turn a cry into sentences.":
+      "Yeh naap hain, tarjuma nahi. Koi app rone ko jumlon mein nahi badal sakti.",
+    "Pitch {hz} Hz": "Sur {hz} Hz",
+    "Crying": "Ro raha hai",
+    "Sound": "Awaz",
+    "louder": "pehle se tez",
+    "softer": "pehle se halka",
+    "pitch about {hz} Hz": "sur taqreeban {hz} Hz",
+    "Quiet for {n} seconds": "{n} second khamosh",
+    "face or mouth hidden": "chehra ya munh chhupa hua",
+    "Face not visible": "Chehra nazar nahi aa raha",
+    "Mouth wide open": "Munh poora khula",
+    "Mouth open": "Munh khula",
+    "Mouth nearly closed": "Munh taqreeban band",
+    "Eyes shut": "Aankhen band",
+    "Eyes narrow or shut": "Aankhen tang ya band",
+    "Eyes open": "Aankhen khuli",
 
     // Urgent signs
     "Get medical help now if you see any of these": "In mein se kuch bhi nazar aaye to foran doctor ke paas jayen",

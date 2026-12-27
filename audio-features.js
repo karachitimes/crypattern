@@ -563,6 +563,45 @@
     return { stepSeconds, values };
   }
 
+  const PICTURE_MAX_HZ = 4000;
+  const PICTURE_MAX_COLUMNS = 600;
+
+  // Loudness of each note over time (0-255) plus the pitch line, for showing the sound on screen.
+  function computeSoundPicture(mono16k) {
+    const seconds = mono16k.length / TARGET_SAMPLE_RATE;
+    const { signal, rawPeak } = normalizeSignal(mono16k);
+    if (seconds < MIN_RECORDING_SECONDS || rawPeak < 0.008) {
+      return null;
+    }
+    const columns = Math.min(PICTURE_MAX_COLUMNS, Math.floor(mono16k.length / HOP_SIZE));
+    const rows = Math.round((PICTURE_MAX_HZ * FRAME_SIZE) / TARGET_SAMPLE_RATE);
+    const levels = new Uint8Array(columns * rows);
+    const pitch = new Array(columns).fill(0);
+    const real = new Float32Array(FRAME_SIZE);
+    const imag = new Float32Array(FRAME_SIZE);
+    const frame = new Float32Array(FRAME_SIZE);
+    for (let c = 0; c < columns; c += 1) {
+      const start = Math.min(signal.length - FRAME_SIZE, Math.round((c * signal.length) / columns));
+      let sumSq = 0;
+      for (let i = 0; i < FRAME_SIZE; i += 1) {
+        frame[i] = signal[start + i];
+        sumSq += frame[i] * frame[i];
+        real[i] = frame[i] * HANN_WINDOW[i];
+        imag[i] = 0;
+      }
+      if (Math.sqrt(sumSq / FRAME_SIZE) >= 0.045) {
+        const found = estimatePitchAutocorr(frame, TARGET_SAMPLE_RATE, CRY_F0_MIN_HZ, CRY_F0_MAX_HZ);
+        pitch[c] = found.periodicity >= 0.6 ? found.f0 : 0;
+      }
+      computeFft(real, imag);
+      for (let r = 0; r < rows; r += 1) {
+        const decibels = 10 * Math.log10(real[r] * real[r] + imag[r] * imag[r] + 1e-6);
+        levels[c * rows + r] = Math.max(0, Math.min(255, (decibels + 15) * 5));
+      }
+    }
+    return { seconds, stepSeconds: seconds / columns, columns, rows, maxHz: PICTURE_MAX_HZ, levels, pitch };
+  }
+
   async function analyzeAudioBlob(blob, sensitivity) {
     const AudioCtx = globalScope.AudioContext || globalScope.webkitAudioContext;
     if (!AudioCtx) {
@@ -588,6 +627,7 @@
       const mono16k = resampleMono(firstPart, audioBuffer.sampleRate, TARGET_SAMPLE_RATE);
       const analysis = analyzePcmSignal(mono16k, TARGET_SAMPLE_RATE, sensitivity);
       analysis.envelope = computeEnvelope(mono, audioBuffer.sampleRate);
+      analysis.picture = computeSoundPicture(mono16k);
       analysis.mono16k = mono16k;
       return analysis;
     } finally {
@@ -604,6 +644,7 @@
     analyzePcmSignal,
     resampleMono,
     computeEnvelope,
+    computeSoundPicture,
     analyzeAudioBlob
   };
 })(typeof window !== "undefined" ? window : globalThis);

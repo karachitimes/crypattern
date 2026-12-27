@@ -125,6 +125,31 @@
     check(!Face.summarize(film(5, () => null), sound(5, () => true)).ok, "claimed to read a missing face");
   });
 
+  // Replay
+  test("replay finds the pause, the louder return and the hidden face", () => {
+    const Replay = window.CryPatternReplay;
+    const level = (t) => (t < 3 ? 0.1 : t < 5 ? 0.002 : 0.3);
+    const envelope = { stepSeconds: 0.05, values: Array.from({ length: 160 }, (_, i) => level(i / 20)) };
+    const picture = {
+      seconds: 8,
+      stepSeconds: 0.05,
+      pitch: envelope.values.map((v, i) => (v < 0.05 ? 0 : i < 60 ? 450 : 700))
+    };
+    const frames = film(8, (t) => (t > 5 ? null : face(t < 3 ? 0.4 : 0.03, 0.1, 0)));
+    const got = Replay.findMoments(picture, envelope, frames);
+    check(got.map((m) => m.loud).join() === "true,false,true", JSON.stringify(got));
+    check(got[0].pitchHz === 450 && got[0].mouth === "wide" && got[1].mouth === "closed", JSON.stringify(got));
+    check(got[2].change === "louder" && got[2].pitchHz === 700 && got[2].faceHidden, JSON.stringify(got));
+    check(Math.abs(got[1].start - 3) < 0.3 && Math.abs(got[1].end - 5) < 0.3, JSON.stringify(got[1]));
+  });
+
+  test("the drawn pitch line follows the sound", () => {
+    const picture = Audio.computeSoundPicture(tone(600));
+    const good = picture.pitch.filter((hz) => Math.abs(hz - 600) < 20).length;
+    check(good > picture.columns * 0.9, good + " of " + picture.columns);
+    check(Audio.computeSoundPicture(new Float32Array(RATE)) === null, "drew silence");
+  });
+
   // Backup
   const profile = { id: "baby1", name: "Test", createdAt: "2026-01-01T00:00:00.000Z" };
   const sample = (extra) =>
