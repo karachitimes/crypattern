@@ -125,6 +125,33 @@
     check(!Face.summarize(film(5, () => null), sound(5, () => true)).ok, "claimed to read a missing face");
   });
 
+  // What calmed the baby
+  const Soothe = window.CryPatternSoothe;
+  const calmed = (day, helped, tried) => ({
+    createdAt: "2026-01-" + String(day).padStart(2, "0"),
+    soothe: { helped, tried: tried || [], speed: null }
+  });
+
+  test("calming counts use the last 10 cries and include failed tries", () => {
+    const records = Array.from({ length: 12 }, (_, i) =>
+      i < 2 ? calmed(i + 1, "burp") : i < 8 ? calmed(i + 1, "hold", ["feed"]) : calmed(i + 1, "feed")
+    );
+    const { total, steps } = Soothe.summarize(records.concat({ createdAt: "2026-02-01", soothe: null }));
+    const of = (id) => steps.find((s) => s.step.id === id);
+    check(total === 10 && of("hold").worked === 6 && of("burp").tried === 0, JSON.stringify(steps));
+    check(of("feed").worked === 4 && of("feed").tried === 10, JSON.stringify(steps));
+  });
+
+  test("care times and past success decide what to try first", () => {
+    const first = (records, context) => Soothe.orderSteps(records, context)[0].step.id;
+    const held = [1, 2, 3].map((day) => calmed(day, "hold"));
+    check(first([], {}) === "feed", "default order");
+    check(first(held, { hoursSinceFeed: "" }) === "hold", "past success ignored");
+    check(first(held, { hoursSinceFeed: "3" }) === "feed", "overdue feed ignored");
+    check(first(held, { diaperWet: "yes" }) === "diaper", "wet diaper ignored");
+    check(first([], { hoursSinceFeed: "0.5", burpedAfterFeed: "no" }) === "burp", "missing burp ignored");
+  });
+
   // Replay
   test("replay finds the pause, the louder return and the hidden face", () => {
     const Replay = window.CryPatternReplay;
@@ -178,6 +205,17 @@
     await DB.updateSampleLabel("cry1", "gas");
     await DB.importBackup(old, "merge");
     check((await DB.listSamplesByProfile("baby1"))[0].label === "gas", "correction was undone");
+  });
+
+  test("what calmed the baby survives a backup, and nonsense in it is dropped", async () => {
+    await DB.wipeAllData();
+    await DB.saveSample(sample({ soothe: { helped: "hold", tried: ["feed"], speed: "fast" } }));
+    const file = JSON.parse(JSON.stringify(await DB.exportBackup()));
+    file.data.samples.push(sample({ id: "c2", soothe: { helped: "magic", tried: "feed" } }));
+    await DB.importBackup(file, "replace");
+    const saved = Object.fromEntries((await DB.listSamplesByProfile("baby1")).map((s) => [s.id, s.soothe]));
+    check(JSON.stringify(saved.cry1) === '{"helped":"hold","tried":["feed"],"speed":"fast"}', JSON.stringify(saved));
+    check(saved.c2 === null, JSON.stringify(saved));
   });
 
   test("damaged backup entries are skipped or repaired", async () => {

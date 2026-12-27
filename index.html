@@ -160,7 +160,14 @@
           </div>
 
           <div id="teach-section" style="margin-top: 16px;">
-            <p class="card-title" style="font-size: 0.94rem;">Confirm or Teach the Real Reason</p>
+            <div id="soothe-box" class="soothe-box">
+              <p class="card-title" style="font-size: 0.94rem;">What Calms the Baby? Try One at a Time</p>
+              <p id="soothe-tried" class="muted"></p>
+              <p id="soothe-step" class="soothe-step" role="status"></p>
+              <p id="soothe-note" class="muted"></p>
+              <div id="soothe-buttons" class="btn-row"></div>
+            </div>
+            <p class="card-title" style="font-size: 0.94rem;">Or choose the reason yourself</p>
             <p class="card-subtitle" style="margin-bottom: 8px;">
               Tap what actually soothed your baby. Only verified labels train this baby's model.
             </p>
@@ -217,7 +224,14 @@
           </select>
         </div>
       </div>
+      <div id="soothe-stats-card" class="card" hidden>
+        <h2 class="card-title">What Calmed This Baby</h2>
+        <p id="soothe-stats-text" class="card-subtitle"></p>
+        <div id="soothe-stats-bars"></div>
+        <p class="muted">These are counts from your own records, not a prediction.</p>
+      </div>
       <div id="history-list"></div>
+
     </section>
 
     <!-- PROFILES TAB -->
@@ -370,6 +384,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="./i18n.js"></script>
+  <script src="./soothe.js"></script>
   <script src="./db.js"></script>
   <script src="./audio-features.js"></script>
   <script src="./classifier.js"></script>

@@ -654,6 +654,22 @@ audio {
   font-weight: 600;
 }
 
+.soothe-box {
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.soothe-step {
+  margin: 8px 0 4px;
+  font-weight: 700;
+}
+
+.soothe-box .btn-row {
+  margin-top: 12px;
+}
+
 .replay-box {
   margin-top: 16px;
 }

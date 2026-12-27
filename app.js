@@ -8,6 +8,7 @@
   const FaceReader = window.CryPatternFace;
   const CryDetector = window.CryPatternDetector;
   const Replay = window.CryPatternReplay;
+  const Soothe = window.CryPatternSoothe;
 
   const state = {
     settings: Object.assign({}, DB.DEFAULT_SETTINGS),
@@ -29,6 +30,9 @@
     pendingPrediction: null,
     pendingFace: null,
     replay: null,
+    // tried: step ids that did not work for the current cry. settledBy: step waiting for its time.
+    soothe: { tried: [], settledBy: null },
+    isSaving: false,
     faceSession: null,
     isStarting: false,
     previewObjectUrl: null,
@@ -641,6 +645,7 @@
       predBox.hidden = true;
     }
 
+    renderSoothe();
     const labelGrid = el("label-buttons-grid");
     labelGrid.innerHTML = "";
     el("teach-section").hidden = !hasUsableSound(analysis);
@@ -668,6 +673,118 @@
     }
   }
 
+  function renderSoothe() {
+    if (!state.pendingAnalysis) {
+      return;
+    }
+    const { tried, settledBy } = state.soothe;
+    const stepEl = el("soothe-step");
+    const noteEl = el("soothe-note");
+    const buttonsEl = el("soothe-buttons");
+    buttonsEl.innerHTML = "";
+    const addButton = (text, style, onClick) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn " + style;
+      button.textContent = text;
+      button.addEventListener("click", onClick);
+      buttonsEl.appendChild(button);
+    };
+    const update = (change) => {
+      Object.assign(state.soothe, change);
+      renderSoothe();
+    };
+
+    el("soothe-tried").textContent = tried.length
+      ? t("Did not work: {steps}", { steps: tried.map((id) => t(Soothe.getStep(id).name)).join(", ") })
+      : "";
+
+    if (settledBy) {
+      stepEl.textContent = t("Settled with: {step}. How long did it take?", { step: t(Soothe.getStep(settledBy).name) });
+      noteEl.textContent = t("Wait a few minutes before you choose. A hungry baby can settle in arms for a moment and then cry again.");
+      for (const speed of Soothe.SPEEDS) {
+        addButton(t(speed.name), "btn-primary", () =>
+          handleSaveLabeledSample(Soothe.getStep(settledBy).label, { helped: settledBy, tried, speed: speed.id })
+        );
+      }
+      addButton(t("Started crying again"), "btn-secondary", () =>
+        update({ tried: tried.concat(settledBy), settledBy: null })
+      );
+      return;
+    }
+
+    const next = Soothe.orderSteps(state.samples, collectContextInputs()).find((item) => !tried.includes(item.step.id));
+    if (!next) {
+      stepEl.textContent = t("Nothing has worked yet. Check the urgent signs below, and call a doctor if you are worried.");
+      noteEl.textContent = t("If you feel overwhelmed, lay the baby on their back in the cot and step away for a few minutes. Never shake a baby.");
+      document.querySelector(".urgent-card").open = true;
+      addButton(t("Start again"), "btn-secondary", () => update({ tried: [] }));
+      return;
+    }
+    stepEl.textContent = t("Step {n} of {total}: {action}", {
+      n: tried.length + 1,
+      total: Soothe.STEPS.length,
+      action: t(next.step.action)
+    });
+    noteEl.textContent = next.tried
+      ? t("Worked {worked} of the {tried} times you tried it recently.", next)
+      : t("Not tried yet for this baby.");
+    addButton(t("Baby settled"), "btn-primary", () => update({ settledBy: next.step.id }));
+    addButton(t("Did not work, next"), "btn-secondary", () => update({ tried: tried.concat(next.step.id) }));
+  }
+
+  function renderSootheStats() {
+    const summary = Soothe.summarize(state.samples);
+    el("soothe-stats-card").hidden = summary.total === 0;
+    const barsEl = el("soothe-stats-bars");
+    barsEl.innerHTML = "";
+    if (!summary.total) {
+      return;
+    }
+    const best = summary.steps.reduce((a, b) => (b.worked > a.worked ? b : a));
+    el("soothe-stats-text").textContent = best.worked
+      ? t("In the last {total} cries recorded step by step, {worked} settled with: {step}.", {
+          total: summary.total,
+          worked: best.worked,
+          step: t(best.step.name)
+        })
+      : t("Nothing has settled the baby yet in the {total} cries recorded step by step.", { total: summary.total });
+    if (summary.total < 5) {
+      el("soothe-stats-text").textContent += " " + t("That is still too few to see a habit.");
+    }
+    for (const item of summary.steps.filter((s) => s.tried).sort((a, b) => b.worked - a.worked)) {
+      const row = document.createElement("div");
+      row.className = "score-bar-row";
+      const head = document.createElement("div");
+      head.className = "score-bar-head";
+      const name = document.createElement("span");
+      name.textContent = t(item.step.name);
+      const count = document.createElement("span");
+      count.textContent = t("worked {worked} of {tried} tries", item);
+      head.append(name, count);
+      const track = document.createElement("div");
+      track.className = "score-track";
+      const fill = document.createElement("div");
+      fill.className = "score-fill";
+      fill.style.width = Math.round((item.worked / item.tried) * 100) + "%";
+      track.appendChild(fill);
+      row.append(head, track);
+      barsEl.appendChild(row);
+    }
+  }
+
+  function describeSoothe(soothe) {
+    const parts = [];
+    if (soothe.helped) {
+      const speed = Soothe.SPEEDS.find((s) => s.id === soothe.speed);
+      parts.push(t("Settled with: {step}", { step: t(Soothe.getStep(soothe.helped).name) }) + (speed ? " (" + t(speed.name) + ")" : ""));
+    }
+    if (soothe.tried.length) {
+      parts.push(t("Did not work: {steps}", { steps: soothe.tried.map((id) => t(Soothe.getStep(id).name)).join(", ") }));
+    }
+    return parts.join(" • ");
+  }
+
   function renderHistoryFilter() {
     const filterEl = el("history-filter");
     const current = filterEl.value || "all";
@@ -691,6 +808,7 @@
 
   function renderHistory() {
     clearHistoryObjectUrls();
+    renderSootheStats();
     const listEl = el("history-list");
     listEl.innerHTML = "";
 
@@ -795,6 +913,14 @@
             signs: sample.face.observations.map((o) => describeFaceObservation(o).title).join(" • ")
           });
         card.appendChild(faceEl);
+      }
+
+      if (sample.soothe) {
+        const sootheEl = document.createElement("div");
+        sootheEl.className = "muted";
+        sootheEl.style.marginTop = "5px";
+        sootheEl.textContent = describeSoothe(sample.soothe);
+        card.appendChild(sootheEl);
       }
 
       if (sample.notes) {
@@ -1037,6 +1163,7 @@
       state.pendingAnalysis = analysis;
       state.pendingPrediction = prediction;
       state.pendingFace = face;
+      state.soothe = { tried: [], settledBy: null };
 
       setPreviewAudio(blob);
       renderAnalysisResult();
@@ -1257,11 +1384,13 @@
 
   }
 
-  async function handleSaveLabeledSample(selectedLabel) {
+  async function handleSaveLabeledSample(selectedLabel, soothe) {
     const active = getActiveProfile();
-    if (!active || !state.pendingAnalysis) {
+    // A quick double tap must not save the same cry twice.
+    if (!active || !state.pendingAnalysis || state.isSaving) {
       return;
     }
+    state.isSaving = true;
 
     const prediction = state.pendingPrediction;
     let feedbackOutcome = "labeled_direct";
@@ -1285,6 +1414,7 @@
         featureVersion: AudioEngine.FEATURE_VERSION,
         face: state.pendingFace && state.pendingFace.ok ? state.pendingFace : null,
         context: collectContextInputs(),
+        soothe: soothe || { helped: null, tried: state.soothe.tried },
         notes: el("ctx-notes").value,
         audioBlob: state.settings.saveAudioBlobs ? state.pendingAudioBlob : null,
         audioMimeType:
@@ -1310,6 +1440,8 @@
         }));
     } catch (err) {
       showBanner(t("Failed to save cry sample: {error}", { error: describeError(err) }), "danger");
+    } finally {
+      state.isSaving = false;
     }
   }
 
@@ -1498,6 +1630,9 @@
   }
 
   function wireEvents() {
+    for (const id of ["ctx-feed", "ctx-sleep", "ctx-diaper", "ctx-burp"]) {
+      el(id).addEventListener("change", renderSoothe);
+    }
     window.addEventListener("online", updateConnectionStatus);
     window.addEventListener("offline", updateConnectionStatus);
 

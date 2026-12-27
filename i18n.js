@@ -119,8 +119,7 @@
     "Awake {hours}h: nudged Sleepy up": "{hours} ghantay se jaag raha hai: Neend ka wazan barhaya",
     "Wet diaper noted: nudged Discomfort up": "Diaper geela: Be-arami ka wazan barhaya",
     "Face compared with this baby's earlier faces": "Chehra isi bachay ke pehle ke chehron se milaya",
-    "Confirm or Teach the Real Reason": "Asal wajah batayen",
-    "Tap what actually soothed your baby. Only verified labels train this baby's model.": "Jis cheez se bacha chup hua woh dabayen. App sirf isi se seekhti hai.",
+        "Tap what actually soothed your baby. Only verified labels train this baby's model.": "Jis cheez se bacha chup hua woh dabayen. App sirf isi se seekhti hai.",
     "Confirm: {name}": "Haan, {name}",
 
     // Face
@@ -163,6 +162,48 @@
     "Eyes shut": "Aankhen band",
     "Eyes narrow or shut": "Aankhen tang ya band",
     "Eyes open": "Aankhen khuli",
+
+    // What calmed the baby
+    "What Calms the Baby? Try One at a Time": "Bacha kis cheez se chup hota hai? Ek ek kar ke aazmayen",
+    "Feeding": "Doodh",
+    "Burping": "Dakaar",
+    "Diaper or clothes": "Diaper ya kapray",
+    "Holding": "Godi",
+    "Rocking to sleep": "Jhula kar sulana",
+    "Offer a feed": "Doodh dein",
+    "Hold upright and burp the baby": "Bachay ko seedha pakar kar dakaar dilwayen",
+    "Check the diaper, heat or cold, and tight clothes": "Diaper, garmi sardi aur tang kapray dekhen",
+    "Hold the baby close and talk softly": "Godi mein seenay se lagayen aur narmi se baat karen",
+    "Dim the light and rock gently. Then lay the baby on their back in their own cot":
+      "Roshni kam karen aur narmi se jhulayen. Phir bachay ko us ke apne bistar par kamar ke bal litayen",
+    "Under 2 minutes": "2 minute se kam",
+    "2 to 10 minutes": "2 se 10 minute",
+    "Over 10 minutes": "10 minute se zyada",
+    "Did not work: {steps}": "Kaam nahi aaya: {steps}",
+    "Settled with: {step}. How long did it take?": "Is se chup hua: {step}. Kitni der lagi?",
+    "Settled with: {step}": "Is se chup hua: {step}",
+    "Wait a few minutes before you choose. A hungry baby can settle in arms for a moment and then cry again.":
+      "Chunne se pehle chand minute dekhen. Bhooka bacha godi mein thori der chup ho kar phir ro sakta hai.",
+    "Started crying again": "Phir rone laga",
+    "Nothing has worked yet. Check the urgent signs below, and call a doctor if you are worried.":
+      "Abhi tak kuch kaam nahi aaya. Neeche khatray ki nishaniyan dekhen, aur fikr ho to doctor se baat karen.",
+    "If you feel overwhelmed, lay the baby on their back in the cot and step away for a few minutes. Never shake a baby.":
+      "Agar aap bohat pareshan hon to bachay ko bistar par kamar ke bal lita kar chand minute alag ho jayen. Bachay ko kabhi na jhanjhoren.",
+    "Start again": "Dobara shuru karen",
+    "Step {n} of {total}: {action}": "Qadam {n} / {total}: {action}",
+    "Worked {worked} of the {tried} times you tried it recently.": "Haal hi mein {tried} mein se {worked} dafa kaam aaya.",
+    "Not tried yet for this baby.": "Is bachay par abhi nahi aazmaya.",
+    "Baby settled": "Chup ho gaya",
+    "Did not work, next": "Kaam nahi aaya, agla",
+    "What Calmed This Baby": "Yeh bacha kis se chup hua",
+    "In the last {total} cries recorded step by step, {worked} settled with: {step}.":
+      "Qadam ba qadam likhe gaye pichle {total} rone mein se {worked} is se chup hue: {step}.",
+    "Nothing has settled the baby yet in the {total} cries recorded step by step.":
+      "Qadam ba qadam likhe gaye {total} rone mein abhi kisi cheez se chup hona nahi likha gaya.",
+    "That is still too few to see a habit.": "Aadat samajhne ke liye yeh abhi kam hain.",
+    "worked {worked} of {tried} tries": "{tried} mein se {worked} dafa kaam aaya",
+    "These are counts from your own records, not a prediction.": "Yeh aap ke apne record ki ginti hai, andaza nahi.",
+    "Or choose the reason yourself": "Ya wajah khud chunen",
 
     // Urgent signs
     "Get medical help now if you see any of these": "In mein se kuch bhi nazar aaye to foran doctor ke paas jayen",

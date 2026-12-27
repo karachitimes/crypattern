@@ -8,6 +8,7 @@ All files sit directly in the root directory so you can upload them to GitHub Pa
 - `i18n.js` — English and Roman Urdu texts (switch in **Settings → Language**)
 - `cry-replay.js` — Plays a clip back with face lines, sound picture, pitch and measured moments
 - `tests/` — Open `tests/index.html` in a browser to run the checks; it uses its own database
+- `soothe.js` — Steps to calm the baby and counts of what worked
 - `db.js` — IndexedDB schema `crypattern_db` v1 (`profiles`, `samples`, `models`, `settings`)
 - `audio-features.js` — Local Web Audio DSP Stage 1 cry gate + 35-feature MFCC/pitch/prosody extractor
 - `cry-detector.js` — "Is this a baby crying?" using YAMNet (on device)
@@ -32,6 +33,7 @@ All files sit directly in the root directory so you can upload them to GitHub Pa
 - **Cold-Start Safety:** Refuses to guess until at least `N` verified cries exist in at least 2 categories (default: 3 cries each) and the match is clear enough.
 - **Honest Self-Check:** Tests the match on the baby's own saved cries and says so when it is no better than guessing.
 - **Context Fusion:** Gently combines acoustic matching with hours since last feed, wake window, wet diaper, and burping status.
+- **What Calmed the Baby:** Suggests one thing to try at a time and counts what really worked, from your own records.
 - **Backups:** Export portable JSON backups from **Settings** (raw audio blobs are excluded to keep backups small).
 
 ## Face Reading

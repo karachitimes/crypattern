@@ -212,6 +212,7 @@
       featureVersion: sampleInput.featureVersion || 1,
       face: sampleInput.face || null,
       context: sampleInput.context || {},
+      soothe: globalScope.CryPatternSoothe.cleanRecord(sampleInput.soothe),
       notes: typeof sampleInput.notes === "string" ? sampleInput.notes.trim().slice(0, 240) : "",
       audioBlob: sampleInput.audioBlob instanceof Blob ? sampleInput.audioBlob : null,
       audioMimeType: sampleInput.audioMimeType || null
@@ -407,6 +408,7 @@
       featureVersion: numberOr(raw.featureVersion, 1),
       face: cleanImportedFace(raw.face),
       context: raw.context && typeof raw.context === "object" ? raw.context : {},
+      soothe: globalScope.CryPatternSoothe.cleanRecord(raw.soothe),
       notes: textOr(raw.notes, "").slice(0, 240),
       audioBlob: null,
       audioMimeType: null
