@@ -173,7 +173,23 @@
     "Offer a feed": "Doodh dein",
     "Hold upright and burp the baby": "Bachay ko seedha pakar kar dakaar dilwayen",
     "Check the diaper, heat or cold, and tight clothes": "Diaper, garmi sardi aur tang kapray dekhen",
-    "Hold the baby close and talk softly": "Godi mein seenay se lagayen aur narmi se baat karen",
+    "Hold the baby close and walk steadily": "Godi mein seenay se laga kar aaram se chalte rahen",
+    "Quiet and dim light": "Khamoshi aur kam roshni",
+    "Dim the light, lower the noise, hold close and repeat the same soft words":
+      "Roshni aur shor kam karen, seenay se lagayen aur wahi narm alfaz dohrate rahen",
+    "Crying is a late sign of hunger. Hands at the mouth and searching come earlier.":
+      "Rona bhook ka der wala ishara hai. Haath munh par aur doodh dhoondna is se pehle aata hai.",
+    "In a small study of 21 babies, 5 minutes of walking calmed them and sitting still did not. If the baby falls asleep, sit for 5 to 8 minutes, then lay them on their back.":
+      "21 bachon ki chhoti study mein 5 minute chalne se bachay chup hue, sirf baithne se nahi. So jaye to 5 se 8 minute baithen, phir kamar ke bal litayen.",
+    "A baby who has had too much noise or play usually does not settle with new toys or new positions.":
+      "Shor ya khel se thaka bacha aam tor par naye khilone ya nayi position se chup nahi hota.",
+    "If you swaddle: on the back, loose at the hips, not in hot weather, and stop at the first sign of rolling.":
+      "Kapray mein lapeten to: kamar ke bal, koolhon par dheela, garmi mein nahi, aur karwat lene ki pehli nishani par chhor den.",
+    "Practical rule: stay with one thing for about {n} minutes. Change sooner if the baby gets more upset.":
+      "Amali usool: ek tareeqa taqreeban {n} minute tak karen. Bacha zyada pareshan ho to jaldi badal den.",
+    "Start {n} minute timer": "{n} minute ka timer",
+    "Keep going: {time}": "Karte rahen: {time}",
+    "{n} minutes are over. Still crying? Try the next step.": "{n} minute ho gaye. Abhi bhi ro raha hai? Agla qadam aazmayen.",
     "Dim the light and rock gently. Then lay the baby on their back in their own cot":
       "Roshni kam karen aur narmi se jhulayen. Phir bachay ko us ke apne bistar par kamar ke bal litayen",
     "Under 2 minutes": "2 minute se kam",
@@ -204,6 +220,47 @@
     "worked {worked} of {tried} tries": "{tried} mein se {worked} dafa kaam aaya",
     "These are counts from your own records, not a prediction.": "Yeh aap ke apne record ki ginti hai, andaza nahi.",
     "Or choose the reason yourself": "Ya wajah khud chunen",
+
+    // Clues, rhythm and age
+    "What do you see? Tap all that fit.": "Aap kya dekh rahe hain? Jo theek ho woh dabayen.",
+    "Hands at the mouth, sucking or searching": "Haath munh par, choosna ya doodh dhoondna",
+    "Turns away, arches, or holds stiff hands away from the face": "Munh pherna, kamar akrana, ya haath akre hue chehre se door",
+    "Yawning or rubbing eyes": "Jamai lena ya aankhen malna",
+    "Popular \"baby sounds\" tips (not proven)": "Mashhoor \"bachay ki awazen\" (sabit nahi)",
+    "No independent study has shown that these sounds reveal the reason. Tap what you hear, and the app will count whether it comes true for your baby. It does not change the suggestions.":
+      "Kisi azaad study ne sabit nahi kiya ke yeh awazen wajah batati hain. Jo sunen woh dabayen, app ginegi ke aap ke bachay par sach nikla ya nahi. Is se mashwara nahi badalta.",
+    "\"Neh\" (said to mean hungry)": "\"Neh\" (kehte hain: bhook)",
+    "\"Owh\" (said to mean sleepy)": "\"Owh\" (kehte hain: neend)",
+    "\"Heh\" (said to mean discomfort)": "\"Heh\" (kehte hain: be-arami)",
+    "\"Eairh\" (said to mean lower gas)": "\"Eairh\" (kehte hain: pait ki gas)",
+    "\"Eh\" (said to mean needs a burp)": "\"Eh\" (kehte hain: dakaar)",
+    "Noticed: {clues}": "Dekha ya suna: {clues}",
+    "Tips Tested on Your Baby": "Aap ke bachay par in baton ka test",
+    "When you noticed a clue, did the step it points to really work?": "Jab yeh nishani mili to kya us ka bataya hua tareeqa waqai kaam aaya?",
+    "What you try first also affects these counts, so treat them as a hint.": "Aap pehle kya aazmate hain, us ka bhi is ginti par asar hota hai. Is liye ise ishara samjhen.",
+    "With this clue: {step} worked {hits} of {noted} times.": "Is nishani ke saath: {step} {noted} mein se {hits} dafa kaam aaya.",
+    "Without it: {hits} of {noted} times.": "Is ke baghair: {noted} mein se {hits} dafa.",
+    "It seems to hold for this baby.": "Is bachay par yeh baat sahi lagti hai.",
+    "Not shown for this baby so far.": "Is bachay par abhi sabit nahi hui.",
+    "Each cry sound lasts about {n} seconds.": "Rone ki har awaz taqreeban {n} second ki hai.",
+    "Pauses last about {n} seconds.": "Beech ka waqfa taqreeban {n} second hai.",
+    "About {n} cry sounds a minute.": "Ek minute mein taqreeban {n} awazen.",
+    "The pitch is rising.": "Sur barh raha hai.",
+    "The pitch is falling.": "Sur kam ho raha hai.",
+    "The cry sounds are longer than usual for this baby.": "Rone ki awazen is bachay ke mamool se lambi hain.",
+    "The cry sounds are shorter than usual for this baby.": "Rone ki awazen is bachay ke mamool se choti hain.",
+    "This describes the cry, not its reason. A mild cry does not mean all is well.": "Yeh rone ka andaz hai, wajah nahi. Halka rona is ka saboot nahi ke sab theek hai.",
+    "What Is Common at This Age": "Is umar mein kya aam hai",
+    "Crying is usually at its highest in the first 6 to 8 weeks: about 2 hours a day on average, much less or more for some babies.":
+      "Pehle 6 se 8 haftay rona aam tor par sab se zyada hota hai: ausatan din mein 2 ghantay, kuch bachon mein bohat kam ya zyada.",
+    "Crying usually eases by about 3 months.": "Rona aam tor par 3 mahine tak kam ho jata hai.",
+    "By this age crying averages about half an hour to an hour a day.": "Is umar mein rona ausatan din mein aadhe se ek ghanta hota hai.",
+    "Crying more in the afternoon and evening is common.": "Dopehar ke baad aur shaam ko zyada rona aam hai.",
+    "Newborns usually feed 8 to 12 times or more in 24 hours. Follow the hunger signs, not only the clock.":
+      "Naye paida bachay 24 ghantay mein aam tor par 8 se 12 dafa ya zyada doodh peete hain. Sirf ghari nahi, bhook ki nishaniyan dekhen.",
+    "In your records, {evening} of {total} live recordings were between 4 pm and midnight.": "Aap ke record mein {total} live recordings mein se {evening} shaam 4 se raat 12 ke beech thin.",
+    "These averages come mostly from Western countries. Your baby's own usual days matter more. A sudden change is a reason to call a doctor.":
+      "Yeh ausat zyada tar maghribi mulkon ki hai. Aap ke bachay ka apna mamool zyada ahem hai. Achanak tabdeeli ho to doctor se baat karen.",
 
     // Urgent signs
     "Get medical help now if you see any of these": "In mein se kuch bhi nazar aaye to foran doctor ke paas jayen",

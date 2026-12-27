@@ -129,6 +129,8 @@
             </div>
           </div>
 
+          <p id="cry-pattern-text" class="muted" style="margin-top: 12px;" hidden></p>
+
           <div id="prediction-box" style="margin-top: 14px;" hidden>
             <div id="suggestion-highlight" class="banner success" hidden></div>
             <div id="score-breakdown" style="margin-top: 10px;"></div>
@@ -162,9 +164,17 @@
           <div id="teach-section" style="margin-top: 16px;">
             <div id="soothe-box" class="soothe-box">
               <p class="card-title" style="font-size: 0.94rem;">What Calms the Baby? Try One at a Time</p>
+              <p class="muted">What do you see? Tap all that fit.</p>
+              <div id="clue-signs" class="clue-list"></div>
+              <details class="clue-tips">
+                <summary>Popular "baby sounds" tips (not proven)</summary>
+                <p class="muted">No independent study has shown that these sounds reveal the reason. Tap what you hear, and the app will count whether it comes true for your baby. It does not change the suggestions.</p>
+                <div id="clue-tips" class="clue-list"></div>
+              </details>
               <p id="soothe-tried" class="muted"></p>
               <p id="soothe-step" class="soothe-step" role="status"></p>
               <p id="soothe-note" class="muted"></p>
+              <p id="soothe-timer" class="soothe-timer" role="timer" hidden></p>
               <div id="soothe-buttons" class="btn-row"></div>
             </div>
             <p class="card-title" style="font-size: 0.94rem;">Or choose the reason yourself</p>
@@ -188,6 +198,12 @@
             <li>No wet nappy for 8 hours</li>
           </ul>
         </details>
+
+        <div id="age-card" class="card" hidden>
+          <h2 class="card-title">What Is Common at This Age</h2>
+          <ul id="age-facts" class="clue-stats"></ul>
+          <p class="muted">These averages come mostly from Western countries. Your baby's own usual days matter more. A sudden change is a reason to call a doctor.</p>
+        </div>
 
         <div id="readiness-summary-card" class="card">
           <h2 class="card-title">Training Progress for Active Baby</h2>
@@ -229,6 +245,12 @@
         <p id="soothe-stats-text" class="card-subtitle"></p>
         <div id="soothe-stats-bars"></div>
         <p class="muted">These are counts from your own records, not a prediction.</p>
+      </div>
+      <div id="clue-stats-card" class="card" hidden>
+        <h2 class="card-title">Tips Tested on Your Baby</h2>
+        <p class="card-subtitle">When you noticed a clue, did the step it points to really work?</p>
+        <ul id="clue-stats-list" class="clue-stats"></ul>
+        <p class="muted">What you try first also affects these counts, so treat them as a hint.</p>
       </div>
       <div id="history-list"></div>
 
@@ -384,6 +406,8 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="./i18n.js"></script>
+  <script src="./clues.js"></script>
+  <script src="./cry-pattern.js"></script>
   <script src="./soothe.js"></script>
   <script src="./db.js"></script>
   <script src="./audio-features.js"></script>

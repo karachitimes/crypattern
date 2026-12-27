@@ -213,6 +213,8 @@
       face: sampleInput.face || null,
       context: sampleInput.context || {},
       soothe: globalScope.CryPatternSoothe.cleanRecord(sampleInput.soothe),
+      clues: globalScope.CryPatternClues.cleanClues(sampleInput.clues),
+      pattern: globalScope.CryPatternRhythm.clean(sampleInput.pattern),
       notes: typeof sampleInput.notes === "string" ? sampleInput.notes.trim().slice(0, 240) : "",
       audioBlob: sampleInput.audioBlob instanceof Blob ? sampleInput.audioBlob : null,
       audioMimeType: sampleInput.audioMimeType || null
@@ -409,6 +411,8 @@
       face: cleanImportedFace(raw.face),
       context: raw.context && typeof raw.context === "object" ? raw.context : {},
       soothe: globalScope.CryPatternSoothe.cleanRecord(raw.soothe),
+      clues: globalScope.CryPatternClues.cleanClues(raw.clues),
+      pattern: globalScope.CryPatternRhythm.clean(raw.pattern),
       notes: textOr(raw.notes, "").slice(0, 240),
       audioBlob: null,
       audioMimeType: null

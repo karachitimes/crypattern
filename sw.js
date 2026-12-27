@@ -9,6 +9,8 @@ const PRECACHE_URLS = [
   "./index.html",
   "./styles.css",
   "./i18n.js",
+  "./clues.js",
+  "./cry-pattern.js",
   "./soothe.js",
   "./db.js",
   "./audio-features.js",

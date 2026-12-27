@@ -9,6 +9,8 @@
   const CryDetector = window.CryPatternDetector;
   const Replay = window.CryPatternReplay;
   const Soothe = window.CryPatternSoothe;
+  const Clues = window.CryPatternClues;
+  const Rhythm = window.CryPatternRhythm;
 
   const state = {
     settings: Object.assign({}, DB.DEFAULT_SETTINGS),
@@ -31,7 +33,8 @@
     pendingFace: null,
     replay: null,
     // tried: step ids that did not work for the current cry. settledBy: step waiting for its time.
-    soothe: { tried: [], settledBy: null },
+    // clues: what the parent noticed. timerEnd: when the current step's 5 minutes are over.
+    soothe: { tried: [], settledBy: null, clues: [], timerEnd: null },
     isSaving: false,
     faceSession: null,
     isStarting: false,
@@ -645,6 +648,7 @@
       predBox.hidden = true;
     }
 
+    renderPattern();
     renderSoothe();
     const labelGrid = el("label-buttons-grid");
     labelGrid.innerHTML = "";
@@ -673,6 +677,115 @@
     }
   }
 
+  function renderPattern() {
+    const box = el("cry-pattern-text");
+    const pattern = state.pendingAnalysis.pattern;
+    box.hidden = !pattern;
+    if (!pattern) {
+      return;
+    }
+    const parts = [t("Each cry sound lasts about {n} seconds.", { n: pattern.crySeconds.toFixed(1) })];
+    if (pattern.pauseSeconds !== null) {
+      parts.push(t("Pauses last about {n} seconds.", { n: pattern.pauseSeconds.toFixed(1) }));
+    }
+    if (pattern.perMinute !== null) {
+      parts.push(t("About {n} cry sounds a minute.", { n: pattern.perMinute }));
+    }
+    if (pattern.trend === "rising" || pattern.trend === "falling") {
+      parts.push(t(pattern.trend === "rising" ? "The pitch is rising." : "The pitch is falling."));
+    }
+    const usual = Rhythm.compareWithUsual(pattern, state.samples);
+    if (usual === "longer") {
+      parts.push(t("The cry sounds are longer than usual for this baby."));
+    } else if (usual === "shorter") {
+      parts.push(t("The cry sounds are shorter than usual for this baby."));
+    }
+    parts.push(t("This describes the cry, not its reason. A mild cry does not mean all is well."));
+    box.textContent = parts.join(" ");
+  }
+
+  function renderClues() {
+    for (const [boxId, kind] of [["clue-signs", "sign"], ["clue-tips", "tip"]]) {
+      const box = el(boxId);
+      box.innerHTML = "";
+      for (const clue of Clues.CLUES.filter((c) => c.kind === kind)) {
+        const chosen = state.soothe.clues.includes(clue.id);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "clue-btn";
+        button.setAttribute("aria-pressed", String(chosen));
+        button.textContent = t(clue.name);
+        // Noted afterwards, a clue would be coloured by knowing what worked.
+        button.disabled = Boolean(state.soothe.settledBy);
+        button.addEventListener("click", () => {
+          const { clues } = state.soothe;
+          state.soothe.clues = chosen ? clues.filter((id) => id !== clue.id) : clues.concat(clue.id);
+          // Only visible signs can change the suggested step, so a running timer survives a sound tip.
+          if (kind === "sign") {
+            state.soothe.timerEnd = null;
+          }
+          renderSoothe();
+        });
+        box.appendChild(button);
+      }
+    }
+  }
+
+  function renderSootheTimer() {
+    const box = el("soothe-timer");
+    const { timerEnd, settledBy } = state.soothe;
+    box.hidden = !timerEnd || Boolean(settledBy);
+    if (box.hidden) {
+      return;
+    }
+    const left = Math.ceil((timerEnd - Date.now()) / 1000);
+    box.textContent =
+      left > 0
+        ? t("Keep going: {time}", { time: formatTimer(left) })
+        : t("{n} minutes are over. Still crying? Try the next step.", { n: Soothe.TRY_MINUTES });
+  }
+
+  function renderClueStats() {
+    const results = Clues.testClues(state.samples);
+    el("clue-stats-card").hidden = !results.length;
+    const list = el("clue-stats-list");
+    list.innerHTML = "";
+    for (const result of results) {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = t(result.clue.name);
+      const counts = document.createElement("div");
+      counts.className = "muted";
+      const step = t(Soothe.getStep(result.clue.step).name);
+      counts.textContent = [
+        t("With this clue: {step} worked {hits} of {noted} times.", { step, hits: result.hits, noted: result.noted }),
+        result.others
+          ? t("Without it: {hits} of {noted} times.", { hits: result.otherHits, noted: result.others })
+          : "",
+        t(result.holds ? "It seems to hold for this baby." : "Not shown for this baby so far.")
+      ].join(" ");
+      item.append(name, counts);
+      list.appendChild(item);
+    }
+  }
+
+  function renderAgeCard() {
+    const active = getActiveProfile();
+    const facts = active ? Clues.getAgeFacts(active.birthDate, Date.now()).map((fact) => t(fact)) : [];
+    const { total, evening } = Clues.countEvening(state.samples);
+    if (facts.length && total >= 5) {
+      facts.push(t("In your records, {evening} of {total} live recordings were between 4 pm and midnight.", { evening, total }));
+    }
+    el("age-card").hidden = !facts.length;
+    const list = el("age-facts");
+    list.innerHTML = "";
+    for (const fact of facts) {
+      const item = document.createElement("li");
+      item.textContent = fact;
+      list.appendChild(item);
+    }
+  }
+
   function renderSoothe() {
     if (!state.pendingAnalysis) {
       return;
@@ -690,8 +803,10 @@
       button.addEventListener("click", onClick);
       buttonsEl.appendChild(button);
     };
+    renderClues();
+    renderSootheTimer();
     const update = (change) => {
-      Object.assign(state.soothe, change);
+      Object.assign(state.soothe, { timerEnd: null }, change);
       renderSoothe();
     };
 
@@ -713,7 +828,9 @@
       return;
     }
 
-    const next = Soothe.orderSteps(state.samples, collectContextInputs()).find((item) => !tried.includes(item.step.id));
+    const next = Soothe.orderSteps(state.samples, collectContextInputs(), state.soothe.clues).find(
+      (item) => !tried.includes(item.step.id)
+    );
     if (!next) {
       stepEl.textContent = t("Nothing has worked yet. Check the urgent signs below, and call a doctor if you are worried.");
       noteEl.textContent = t("If you feel overwhelmed, lay the baby on their back in the cot and step away for a few minutes. Never shake a baby.");
@@ -729,8 +846,23 @@
     noteEl.textContent = next.tried
       ? t("Worked {worked} of the {tried} times you tried it recently.", next)
       : t("Not tried yet for this baby.");
+    if (next.step.tip) {
+      noteEl.textContent += " " + t(next.step.tip);
+    }
+    if (next.step.timed) {
+      noteEl.textContent +=
+        " " +
+        t("Practical rule: stay with one thing for about {n} minutes. Change sooner if the baby gets more upset.", {
+          n: Soothe.TRY_MINUTES
+        });
+    }
     addButton(t("Baby settled"), "btn-primary", () => update({ settledBy: next.step.id }));
     addButton(t("Did not work, next"), "btn-secondary", () => update({ tried: tried.concat(next.step.id) }));
+    if (next.step.timed && !state.soothe.timerEnd) {
+      addButton(t("Start {n} minute timer", { n: Soothe.TRY_MINUTES }), "btn-secondary", () =>
+        update({ timerEnd: Date.now() + Soothe.TRY_MINUTES * 60 * 1000 })
+      );
+    }
   }
 
   function renderSootheStats() {
@@ -809,6 +941,7 @@
   function renderHistory() {
     clearHistoryObjectUrls();
     renderSootheStats();
+    renderClueStats();
     const listEl = el("history-list");
     listEl.innerHTML = "";
 
@@ -913,6 +1046,16 @@
             signs: sample.face.observations.map((o) => describeFaceObservation(o).title).join(" • ")
           });
         card.appendChild(faceEl);
+      }
+
+      if (sample.clues && sample.clues.length) {
+        const clueEl = document.createElement("div");
+        clueEl.className = "muted";
+        clueEl.style.marginTop = "5px";
+        clueEl.textContent = t("Noticed: {clues}", {
+          clues: sample.clues.map((id) => t(Clues.getClue(id).name)).join(" • ")
+        });
+        card.appendChild(clueEl);
       }
 
       if (sample.soothe) {
@@ -1084,6 +1227,7 @@
     renderProfileSelect();
     renderAnalyzeVisibility();
     renderReadinessCard();
+    renderAgeCard();
     renderAnalysisResult();
     renderHistoryFilter();
     renderHistory();
@@ -1163,7 +1307,8 @@
       state.pendingAnalysis = analysis;
       state.pendingPrediction = prediction;
       state.pendingFace = face;
-      state.soothe = { tried: [], settledBy: null };
+      analysis.pattern = analysis.isCryLikely ? Rhythm.measure(analysis.picture, analysis.envelope) : null;
+      state.soothe = { tried: [], settledBy: null, clues: [], timerEnd: null };
 
       setPreviewAudio(blob);
       renderAnalysisResult();
@@ -1415,6 +1560,8 @@
         face: state.pendingFace && state.pendingFace.ok ? state.pendingFace : null,
         context: collectContextInputs(),
         soothe: soothe || { helped: null, tried: state.soothe.tried },
+        clues: state.soothe.clues,
+        pattern: state.pendingAnalysis.pattern,
         notes: el("ctx-notes").value,
         audioBlob: state.settings.saveAudioBlobs ? state.pendingAudioBlob : null,
         audioMimeType:
@@ -1630,6 +1777,7 @@
   }
 
   function wireEvents() {
+    setInterval(renderSootheTimer, 1000);
     for (const id of ["ctx-feed", "ctx-sleep", "ctx-diaper", "ctx-burp"]) {
       el(id).addEventListener("change", renderSoothe);
     }

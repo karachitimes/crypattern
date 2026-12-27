@@ -5,13 +5,16 @@
   // The counts are the parent's own records; nothing here is predicted from sound.
 
   const RECENT_CRIES = 10;
+  // Health services say "several minutes"; 5 is a practical choice, not a tested number.
+  const TRY_MINUTES = 5;
 
   const STEPS = [
-    { id: "feed", label: "hungry", name: "Feeding", action: "Offer a feed" },
-    { id: "burp", label: "gas", name: "Burping", action: "Hold upright and burp the baby" },
+    { id: "feed", label: "hungry", name: "Feeding", action: "Offer a feed", tip: "Crying is a late sign of hunger. Hands at the mouth and searching come earlier." },
+    { id: "burp", label: "gas", name: "Burping", action: "Hold upright and burp the baby", timed: true },
     { id: "diaper", label: "discomfort", name: "Diaper or clothes", action: "Check the diaper, heat or cold, and tight clothes" },
-    { id: "hold", label: "soothing", name: "Holding", action: "Hold the baby close and talk softly" },
-    { id: "sleep", label: "sleepy", name: "Rocking to sleep", action: "Dim the light and rock gently. Then lay the baby on their back in their own cot" }
+    { id: "hold", label: "soothing", name: "Holding", action: "Hold the baby close and walk steadily", timed: true, tip: "In a small study of 21 babies, 5 minutes of walking calmed them and sitting still did not. If the baby falls asleep, sit for 5 to 8 minutes, then lay them on their back." },
+    { id: "quiet", label: "soothing", name: "Quiet and dim light", action: "Dim the light, lower the noise, hold close and repeat the same soft words", timed: true, tip: "A baby who has had too much noise or play usually does not settle with new toys or new positions." },
+    { id: "sleep", label: "sleepy", name: "Rocking to sleep", action: "Dim the light and rock gently. Then lay the baby on their back in their own cot", timed: true, tip: "If you swaddle: on the back, loose at the hips, not in hot weather, and stop at the first sign of rolling." }
   ];
 
   const SPEEDS = [
@@ -49,8 +52,8 @@
     return { total: recent.length, steps };
   }
 
-  // Most useful first: what the care times point to, then what worked before for this baby.
-  function orderSteps(samples, context) {
+  // Most useful first: what the baby shows and the care times point to, then what worked before.
+  function orderSteps(samples, context, clueIds) {
     const hours = (value) => (value === "" || value == null ? NaN : Number(value));
     const sinceFeed = hours(context.hoursSinceFeed);
     const awake = hours(context.hoursSinceSleep);
@@ -59,8 +62,15 @@
       burp: context.burpedAfterFeed === "no" ? 3 : context.burpedAfterFeed === "yes" ? -4 : 0,
       diaper: context.diaperWet === "yes" ? 5 : context.diaperWet === "dry" ? -2 : 0,
       hold: 0,
+      quiet: 0,
       sleep: awake >= 1.5 ? 2 : 0
     };
+    for (const id of clueIds || []) {
+      const clue = globalScope.CryPatternClues.getClue(id);
+      if (clue && clue.kind === "sign") {
+        careBoost[clue.step] += 5;
+      }
+    }
     return summarize(samples)
       .steps.map((item, i) => Object.assign(item, { rank: careBoost[item.step.id] + item.worked / 2 - i / 100 }))
       .sort((a, b) => b.rank - a.rank);
@@ -69,7 +79,7 @@
   globalScope.CryPatternSoothe = {
     STEPS,
     SPEEDS,
-    RECENT_CRIES,
+    TRY_MINUTES,
     cleanRecord,
     summarize,
     orderSteps,

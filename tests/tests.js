@@ -152,6 +152,51 @@
     check(first([], { hoursSinceFeed: "0.5", burpedAfterFeed: "no" }) === "burp", "missing burp ignored");
   });
 
+  // Clues, rhythm and age
+  const Clues = window.CryPatternClues;
+  const Rhythm = window.CryPatternRhythm;
+
+  test("body signs change the first step, unproven sounds do not", () => {
+    const first = (clues) => Soothe.orderSteps([], { hoursSinceFeed: "2" }, clues)[0].step.id;
+    check(first(["turns_away"]) === "quiet" && first(["yawns"]) === "sleep", first(["turns_away"]) + first(["yawns"]));
+    check(first(["hands_mouth"]) === "feed", first(["hands_mouth"]));
+    check(first(["owh", "heh", "eh"]) === first([]), "a sound tip changed the suggestion");
+  });
+
+  test("the luck check matches a known Fisher example", () => {
+    // Lady tasting tea: 4 of 4 right by luck is 1 in 70, 3 or more is 17 in 70.
+    check(Math.abs(Clues.chanceOfLuck(4, 4, 0, 4) - 1 / 70) < 1e-9, String(Clues.chanceOfLuck(4, 4, 0, 4)));
+    check(Math.abs(Clues.chanceOfLuck(3, 4, 1, 4) - 17 / 70) < 1e-9, String(Clues.chanceOfLuck(3, 4, 1, 4)));
+  });
+
+  test("a tip holds only with enough proof from this baby", () => {
+    const cries = (n, clues, helped) => Array.from({ length: n }, () => ({ clues, soothe: { helped, tried: [] } }));
+    const verdict = (samples) => Clues.testClues(samples).find((r) => r.clue.id === "neh").holds;
+    check(!verdict(cries(3, ["neh"], "feed")), "three hits accepted");
+    check(!verdict(cries(10, ["neh"], "feed").concat(cries(10, [], "feed"))), "baby who always wants milk accepted");
+    check(verdict(cries(8, ["neh"], "feed").concat(cries(8, [], "hold"))), "clear pattern missed");
+    check(Clues.testClues([{ clues: null, soothe: { helped: "feed", tried: [] } }]).length === 0, "old record counted");
+  });
+
+  test("cry rhythm is measured and compared with the baby's own cries", () => {
+    const seconds = 12;
+    const envelope = { stepSeconds: 0.05, values: Array.from({ length: seconds * 20 }, (_, i) => (i % 40 < 30 ? 0.2 : 0.001)) };
+    const picture = { seconds, columns: 120, pitch: Array.from({ length: 120 }, (_, i) => 400 + i * 2) };
+    const got = Rhythm.measure(picture, envelope);
+    check(Math.abs(got.crySeconds - 1.5) < 0.06 && Math.abs(got.pauseSeconds - 0.5) < 0.06, JSON.stringify(got));
+    check(got.perMinute === 30 && got.trend === "rising", JSON.stringify(got));
+    const past = (n, crySeconds) => Array.from({ length: n }, () => ({ pattern: { crySeconds } }));
+    check(Rhythm.compareWithUsual(got, past(5, 0.9)) === "longer", "longer cry missed");
+    check(Rhythm.compareWithUsual(got, past(4, 0.9)) === null, "compared with too few cries");
+  });
+
+  test("age facts follow the birth date", () => {
+    const now = new Date("2026-06-01T12:00:00").getTime();
+    check(Clues.getAgeFacts("2026-05-20", now).length === 3, "newborn");
+    check(/half an hour/.test(Clues.getAgeFacts("2025-12-01", now)[0]), "six months");
+    check(!Clues.getAgeFacts("", now).length && !Clues.getAgeFacts("2026-07-01", now).length, "unknown or future date");
+  });
+
   // Replay
   test("replay finds the pause, the louder return and the hidden face", () => {
     const Replay = window.CryPatternReplay;
