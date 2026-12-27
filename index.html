@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#141d2b">
+  <meta name="description" content="Privacy-first, offline-capable baby cry pattern tracker stored locally on your device.">
+  <title>CryPattern — Private Baby Cry Tracker</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-group">
+      <img src="./icon-192.png" alt="CryPattern icon" class="brand-icon">
+      <div>
+        <h1 class="brand-title">CryPattern</h1>
+        <span id="connection-status" class="status-pill">Local &amp; Private</span>
+      </div>
+    </div>
+    <div class="header-controls">
+      <select id="active-profile-select" class="profile-select" aria-label="Active baby profile"></select>
+      <button id="header-add-baby-btn" class="btn btn-secondary btn-sm" type="button">+ Baby</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <div id="global-banner" class="banner warm" hidden></div>
+
+    <!-- ANALYZE TAB -->
+    <section id="tab-analyze" class="tab-panel active" aria-label="Analyze Cry">
+      <div id="no-profile-card" class="card" hidden>
+        <h2 class="card-title">Create Your First Baby Profile</h2>
+        <p class="card-subtitle">
+          CryPattern keeps each baby's voice fingerprints and history completely separate on this device. No cloud, no mock data.
+        </p>
+        <button id="onboarding-add-baby-btn" class="btn btn-primary btn-full" type="button">Add Baby Profile</button>
+      </div>
+
+      <div id="analyze-workspace">
+        <div class="card">
+          <h2 class="card-title">1. Capture or Upload Cry Audio</h2>
+          <p class="card-subtitle">
+            Record 3–10 seconds when the baby cries, or upload an existing audio clip. Audio is processed strictly on this device.
+          </p>
+          <div class="btn-row">
+            <button id="record-btn" class="btn btn-primary" type="button">Record Live</button>
+            <button id="stop-record-btn" class="btn btn-warm" type="button" hidden>Stop &amp; Analyze</button>
+            <label for="audio-file-input" class="file-upload-label">Upload Audio</label>
+            <input id="audio-file-input" class="hidden-input" type="file" accept="audio/*">
+          </div>
+          <canvas id="waveform-canvas" class="waveform-canvas" width="600" height="120"></canvas>
+          <div class="record-status">
+            <span id="record-state-text">Ready to listen</span>
+            <span id="record-timer">00:00</span>
+          </div>
+          <audio id="preview-audio" controls hidden></audio>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">2. Optional Care Context</h2>
+          <p class="card-subtitle">
+            Combine sound matching with feeding, sleep, and diaper timing to sharpen suggestions once enough examples are learned.
+          </p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="ctx-feed">Hours since last feed</label>
+              <input id="ctx-feed" type="number" min="0" max="24" step="0.25" placeholder="e.g. 2.5">
+            </div>
+            <div class="field">
+              <label for="ctx-sleep">Hours awake since last sleep</label>
+              <input id="ctx-sleep" type="number" min="0" max="24" step="0.25" placeholder="e.g. 1.5">
+            </div>
+            <div class="field">
+              <label for="ctx-diaper">Diaper status</label>
+              <select id="ctx-diaper">
+                <option value="unknown">Not checked</option>
+                <option value="dry">Clean / dry</option>
+                <option value="yes">Wet / dirty</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ctx-burp">Burped after last feed?</label>
+              <select id="ctx-burp">
+                <option value="unknown">Not sure</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="ctx-notes">Optional note</label>
+            <textarea id="ctx-notes" placeholder="e.g. arching back, rubbing eyes, woke suddenly"></textarea>
+          </div>
+        </div>
+
+        <div id="analysis-result-card" class="card" hidden>
+          <h2 class="card-title">3. Detection &amp; Pattern Result</h2>
+          <div id="analysis-status-banner" class="banner"></div>
+
+          <div class="metric-grid">
+            <div class="metric-box">
+              <span id="metric-cry-score" class="metric-val">—</span>
+              <span class="metric-lbl">Cry Gate</span>
+            </div>
+            <div class="metric-box">
+              <span id="metric-voiced" class="metric-val">—</span>
+              <span class="metric-lbl">Voiced Sec</span>
+            </div>
+            <div class="metric-box">
+              <span id="metric-pitch" class="metric-val">—</span>
+              <span class="metric-lbl">Pitch (F0)</span>
+            </div>
+          </div>
+
+          <div id="prediction-box" style="margin-top: 14px;" hidden>
+            <div id="suggestion-highlight" class="banner success" hidden></div>
+            <div id="score-breakdown" style="margin-top: 10px;"></div>
+            <div id="context-notes-list" class="muted" style="margin-top: 8px;"></div>
+          </div>
+
+          <div style="margin-top: 16px;">
+            <p class="card-title" style="font-size: 0.94rem;">Confirm or Teach the Real Reason</p>
+            <p class="card-subtitle" style="margin-bottom: 8px;">
+              Tap what actually soothed your baby. Only verified labels train this baby's model.
+            </p>
+            <div id="label-buttons-grid" class="label-grid"></div>
+          </div>
+        </div>
+
+        <div id="readiness-summary-card" class="card">
+          <h2 class="card-title">Training Progress for Active Baby</h2>
+          <p id="readiness-summary-text" class="card-subtitle"></p>
+          <div id="readiness-bars"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY TAB -->
+    <section id="tab-history" class="tab-panel" aria-label="History">
+      <div class="card">
+        <h2 class="card-title">Cry Log &amp; Real Feedback Stats</h2>
+        <div class="metric-grid" style="margin-bottom: 12px;">
+          <div class="metric-box">
+            <span id="hist-total" class="metric-val">0</span>
+            <span class="metric-lbl">Verified Cries</span>
+          </div>
+          <div class="metric-box">
+            <span id="hist-confirmed" class="metric-val">0</span>
+            <span class="metric-lbl">Confirmed Hits</span>
+          </div>
+          <div class="metric-box">
+            <span id="hist-accuracy" class="metric-val">—</span>
+            <span class="metric-lbl">Real Accuracy</span>
+          </div>
+        </div>
+        <div class="field" style="margin-bottom: 0;">
+          <label for="history-filter">Filter by label</label>
+          <select id="history-filter">
+            <option value="all">All categories</option>
+          </select>
+        </div>
+      </div>
+      <div id="history-list"></div>
+    </section>
+
+    <!-- PROFILES TAB -->
+    <section id="tab-profiles" class="tab-panel" aria-label="Baby Profiles">
+      <div class="card">
+        <div class="list-item-head" style="align-items: center;">
+          <div>
+            <h2 class="card-title">Baby Profiles</h2>
+            <p class="card-subtitle" style="margin-bottom: 0;">Supports multiple infants and twins with isolated models.</p>
+          </div>
+          <button id="profiles-add-btn" class="btn btn-primary btn-sm" type="button">+ Add Baby</button>
+        </div>
+      </div>
+      <div id="profiles-list"></div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="tab-settings" class="tab-panel" aria-label="Settings">
+      <div class="card">
+        <h2 class="card-title">Detection &amp; Learning Settings</h2>
+        <div class="field">
+          <label for="setting-sensitivity">
+            Cry gate sensitivity: <span id="val-sensitivity" class="range-value">50%</span>
+          </label>
+          <input id="setting-sensitivity" type="range" min="10" max="90" step="5" value="50">
+          <span class="muted">Higher sensitivity lets softer cries through; lower rejects more room noise.</span>
+        </div>
+        <div class="field">
+          <label for="setting-min-samples">
+            Minimum verified cries per label to unlock suggestions:
+            <span id="val-min-samples" class="range-value">3</span>
+          </label>
+          <input id="setting-min-samples" type="range" min="2" max="10" step="1" value="3">
+        </div>
+        <div class="field">
+          <label for="setting-confidence">
+            Suggestion confidence threshold:
+            <span id="val-confidence" class="range-value">50%</span>
+          </label>
+          <input id="setting-confidence" type="range" min="35" max="85" step="5" value="50">
+          <span class="muted">App stays silent and asks you to label when confidence is below this line.</span>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <strong>Save raw audio clips locally</strong>
+            <div class="muted">Off by default to keep phone storage tiny. Fingerprints are always saved.</div>
+          </div>
+          <input id="setting-save-audio" type="checkbox">
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <strong>Light theme (daytime mode)</strong>
+            <div class="muted">Default is calm dark mode for night feeds.</div>
+          </div>
+          <input id="setting-light-theme" type="checkbox">
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Backup &amp; Device Data</h2>
+        <p class="card-subtitle">
+          Everything lives in IndexedDB (<code>crypattern_db</code> v1) inside your browser. Export JSON backups regularly so clearing browser data never erases your learning.
+        </p>
+        <div class="btn-row">
+          <button id="export-backup-btn" class="btn btn-primary" type="button">Export JSON Backup</button>
+          <label for="import-backup-input" class="file-upload-label">Import JSON Backup</label>
+          <input id="import-backup-input" class="hidden-input" type="file" accept="application/json,.json">
+        </div>
+        <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;">
+        <button id="wipe-data-btn" class="btn btn-danger btn-full" type="button">Wipe All Local Data</button>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Privacy &amp; Engine Info</h2>
+        <p class="muted" style="margin: 0;">
+          Stage 1: Local Acoustic DSP Gate (pitch periodicity + newborn cry band 300–3200 Hz, offline).<br>
+          Stage 2: 35-feature acoustic fingerprint (13 MFCC means/stds, F0 pitch, spectral &amp; rhythm metrics).<br>
+          Model: Per-baby distance-weighted k-NN + centroid matching + care context fusion.<br>
+          Note: CryPattern is an observational parenting aid — not a medical device.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Primary Navigation">
+    <button class="nav-btn active" data-tab="analyze" type="button">
+      <span>Analyze</span>
+    </button>
+    <button class="nav-btn" data-tab="history" type="button">
+      <span>History</span>
+    </button>
+    <button class="nav-btn" data-tab="profiles" type="button">
+      <span>Profiles</span>
+    </button>
+    <button class="nav-btn" data-tab="settings" type="button">
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Add / Edit Baby Modal -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-card">
+      <h2 id="profile-modal-title" class="card-title">Add Baby Profile</h2>
+      <form id="profile-form">
+        <input id="profile-edit-id" type="hidden">
+        <div class="field">
+          <label for="profile-name-input">Baby's name or nickname *</label>
+          <input id="profile-name-input" type="text" maxlength="60" required placeholder="e.g. Baby A / Zain">
+        </div>
+        <div class="field">
+          <label for="profile-birth-input">Birth date (optional)</label>
+          <input id="profile-birth-input" type="date">
+        </div>
+        <div class="field">
+          <label for="profile-note-input">Note (optional, e.g. Twin A)</label>
+          <input id="profile-note-input" type="text" maxlength="120" placeholder="Optional note">
+        </div>
+        <div class="btn-row" style="justify-content: flex-end; margin-top: 14px;">
+          <button id="profile-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import Mode Modal -->
+  <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="modal-card">
+      <h2 id="import-modal-title" class="card-title">Import Backup</h2>
+      <p id="import-summary-text" class="card-subtitle"></p>
+      <div class="btn-row">
+        <button id="import-merge-btn" class="btn btn-primary" type="button">Merge with existing</button>
+        <button id="import-replace-btn" class="btn btn-warm" type="button">Replace all</button>
+        <button id="import-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./db.js"></script>
+  <script src="./audio-features.js"></script>
+  <script src="./classifier.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
