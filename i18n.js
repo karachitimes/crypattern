@@ -1,0 +1,332 @@
+(function (globalScope) {
+  "use strict";
+
+  // English text is the key; anything missing here simply stays in English.
+  // {name} marks a value filled in at run time.
+  const ROMAN_URDU = {
+    // Header and navigation
+    "Local & Private": "Sirf isi phone par",
+    "Ready • Local Only": "Tayyar • Sirf isi phone par",
+    "Offline Mode Active": "Offline chal rahi hai",
+    "+ Baby": "+ Bacha",
+    "Active baby profile": "Chuna hua bacha",
+    "No baby yet": "Abhi koi bacha nahi",
+    "Primary Navigation": "Menu",
+    "Analyze": "Jaanch",
+    "Analyze Cry": "Rone ki jaanch",
+    "History": "Record",
+    "Profiles": "Bachay",
+    "Baby Profiles": "Bachon ke profile",
+    "Settings": "Settings",
+
+    // Reasons
+    "Hungry": "Bhook",
+    "Feeding rhythm or overdue feed": "Doodh ka waqt ho gaya ya guzar gaya",
+    "Sleepy / Tired": "Neend / Thakan",
+    "Over-tired, long wake window": "Der se jaag raha hai, thak gaya",
+    "Discomfort / Diaper": "Be-arami / Diaper",
+    "Wet diaper, temperature, tight clothes": "Geela diaper, garmi sardi, tang kapray",
+    "Needs Soothing": "Godi / Tasalli",
+    "Wants holding, closeness, or calm": "Godi, qurbat ya sukoon chahta hai",
+    "Gas / Burp": "Gas / Dakaar",
+    "Post-feed discomfort or trapped air": "Doodh ke baad takleef ya hawa phansi hui",
+    "Pain / Unwell": "Dard / Tabiyat kharab",
+    "Sudden sharp cry — check baby closely": "Achanak tez cheekh: bachay ko ghaur se dekhen",
+
+    // Capture
+    "Create Your First Baby Profile": "Pehle bachay ka profile banayen",
+    "CryPattern keeps each baby's voice fingerprints and history completely separate on this device. No cloud, no mock data.":
+      "CryPattern har bachay ki awaz aur record isi phone par alag alag rakhti hai. Kuch internet par nahi jata.",
+    "Add Baby Profile": "Bachay ka profile banayen",
+    "1. Record or Upload the Cry": "1. Rona record ya upload karen",
+    "Record 3–10 seconds, or upload an audio or video clip. With the camera on, start before the crying peaks so quiet lip movements are seen too. Everything stays on this device.":
+      "3 se 10 second record karen, ya audio ya video upload karen. Camera on ho to rona tez hone se pehle shuru karen, taake honton ki khamosh harkat bhi nazar aaye. Sab kuch isi phone par rehta hai.",
+    "Read the face too (camera)": "Chehra bhi dekhen (camera)",
+    "Which camera": "Kaunsa camera",
+    "Back camera": "Pichla camera",
+    "Front camera": "Samne wala camera",
+    "Record Live": "Record karen",
+    "Stop & Analyze": "Rok kar jaanch karen",
+    "Upload Audio / Video": "Audio / video upload karen",
+    "Ready to listen": "Sunne ke liye tayyar",
+    "Recording baby cry…": "Rona record ho raha hai…",
+    "No audio captured": "Koi awaz record nahi hui",
+    "Analyzing audio locally…": "Awaz ki jaanch ho rahi hai…",
+    "Checking for a baby's cry (first time takes longer)…": "Dekh rahe hain ke yeh bachay ka rona hai (pehli dafa zyada waqt lagega)…",
+    "Loading face reader (first time takes longer)…": "Chehra dekhne wala hissa khul raha hai (pehli dafa zyada waqt lagega)…",
+    "Reading face… {pct}%": "Chehra dekh rahe hain… {pct}%",
+    "Looking for the baby's face…": "Bachay ka chehra dhoond rahe hain…",
+    "Face found: reading lips, eyes and brows": "Chehra mil gaya: hont, aankhen aur bhanwen dekh rahe hain",
+    "Analysis complete — confirm or label below": "Jaanch mukammal: neeche wajah chunen",
+    "Saved locally — ready for next cry": "Isi phone par save ho gaya. Aglay rone ke liye tayyar",
+    "Face reading could not start, so only sound is being recorded.": "Chehra dekhna shuru nahi ho saka, is liye sirf awaz record ho rahi hai.",
+    "Could not read the face in this video: {error}": "Is video mein chehra nahi parha ja saka: {error}",
+    "Could not open this clip ({error}). Try WAV, MP3, M4A, or live recording.": "Yeh clip nahi khul saki ({error}). WAV, MP3, M4A ya live recording aazmayen.",
+    "Microphone access requires HTTPS (like GitHub Pages) or localhost. You can also upload an audio file.":
+      "Mic ke liye HTTPS wali site zaroori hai. Aap audio file upload bhi kar sakte hain.",
+    "Microphone or camera permission was denied or unavailable ({error}).": "Mic ya camera ki ijazat nahi mili ({error}).",
+    "unknown error": "wajah maloom nahi",
+
+    // Care context
+    "2. Optional Care Context": "2. Dekh-bhaal ki maloomat (zaroori nahi)",
+    "Combine sound matching with feeding, sleep, and diaper timing to sharpen suggestions once enough examples are learned.":
+      "Doodh, neend aur diaper ka waqt likhen. App in ko awaz ke saath mila kar dekhti hai.",
+    "Hours since last feed": "Doodh piye kitne ghantay hue",
+    "Hours awake since last sleep": "Kitne ghantay se jaag raha hai",
+    "Diaper status": "Diaper ka haal",
+    "Not checked": "Nahi dekha",
+    "Clean / dry": "Saaf / khushk",
+    "Wet / dirty": "Geela / ganda",
+    "Burped after last feed?": "Doodh ke baad dakaar li?",
+    "Not sure": "Yaad nahi",
+    "Yes": "Haan",
+    "No": "Nahi",
+    "Optional note": "Note (zaroori nahi)",
+    "e.g. 2.5": "maslan 2.5",
+    "e.g. 1.5": "maslan 1.5",
+    "e.g. arching back, rubbing eyes, woke suddenly": "maslan kamar akra raha hai, aankhen mal raha hai, achanak jaaga",
+
+    // Result
+    "3. Detection & Pattern Result": "3. Nateeja",
+    "Cry Gate": "Rone ka nishan",
+    "Voiced Sec": "Awaz (sec)",
+    "Pitch (F0)": "Sur (F0)",
+    "This sounds like a baby crying.": "Yeh bachay ke rone ki awaz lagti hai.",
+    "This does not sound like a baby crying.": "Yeh bachay ke rone ki awaz nahi lagti.",
+    "Newborn cry-range harmonics and pitch detected.": "Awaz ka sur rone jaisa hai.",
+    "Recording is too short. Capture at least 1–3 seconds of crying.": "Recording bohat choti hai. Kam az kam 1 se 3 second ka rona record karen.",
+    "Audio is nearly silent. Move the phone closer to the baby and try again.": "Awaz taqreeban khamosh hai. Phone bachay ke qareeb la kar dobara karen.",
+    "No sustained sound detected. Record 2–5 seconds closer to the baby.": "Koi musalsal awaz nahi mili. Bachay ke qareeb 2 se 5 second record karen.",
+    "Very little pitched infant cry sound detected (likely room noise, silence, or adult speech).": "Rone jaisi awaz bohat kam mili (shayad kamray ka shor, khamoshi ya baron ki baat-cheet).",
+    "Energy falls mostly outside the newborn cry band (300–3200 Hz).": "Awaz zyada tar rone ki had (300–3200 Hz) se bahar hai.",
+    "Cry confidence is below your sensitivity gate. Lower the gate or record closer.": "Rone ka nishan kamzor hai. Settings mein sensitivity barhayen ya qareeb se record karen.",
+    "You can still label it manually below if it really was your baby crying.": "Agar yeh waqai aap ka bacha tha to neeche khud wajah chun sakte hain.",
+    "Nothing to learn from this clip, so it cannot be saved.": "Is clip se kuch seekha nahi ja sakta, is liye yeh save nahi hogi.",
+    "This cry sounds most like earlier \"{name}\" cries ({strength} match). A hint, not proof. Tap what really helped.":
+      "Yeh rona pehle ke \"{name}\" wale rone se sab se zyada milta hai ({strength} mel). Yeh ishara hai, saboot nahi. Jo cheez waqai kaam aayi woh chunen.",
+    "strong": "mazboot",
+    "medium": "darmiyana",
+    "weak": "halka",
+    "closest": "sab se qareeb",
+    "Learning mode: record and confirm at least {min} cries in at least {labels} categories (e.g. Hungry & Sleepy) to unlock suggestions.":
+      "App abhi seekh rahi hai: kam az kam {labels} wajahon mein {min} {min} rone save karen, phir ishare milenge.",
+    "No clear match with earlier cries. Rather than guessing, please pick the real reason below to teach the app.":
+      "Pehle ke rone se koi saaf mel nahi mila. App andaza nahi lagayegi; neeche asal wajah chun kar sikhayen.",
+    "Context used: {notes}": "In baton ka asar hua: {notes}",
+    "Feed overdue ({hours}h): nudged Hungry up": "Doodh ko {hours} ghantay hue: Bhook ka wazan barhaya",
+    "Recent feed without burp: nudged Gas / Burp up": "Doodh ke baad dakaar nahi li: Gas ka wazan barhaya",
+    "Recently fed ({hours}h ago): lowered Hungry weight": "{hours} ghantay pehle doodh piya: Bhook ka wazan kam kiya",
+    "Awake {hours}h: nudged Sleepy up": "{hours} ghantay se jaag raha hai: Neend ka wazan barhaya",
+    "Wet diaper noted: nudged Discomfort up": "Diaper geela: Be-arami ka wazan barhaya",
+    "Face compared with this baby's earlier faces": "Chehra isi bachay ke pehle ke chehron se milaya",
+    "Confirm or Teach the Real Reason": "Asal wajah batayen",
+    "Tap what actually soothed your baby. Only verified labels train this baby's model.": "Jis cheez se bacha chup hua woh dabayen. App sirf isi se seekhti hai.",
+    "Confirm: {name}": "Haan, {name}",
+
+    // Face
+    "What the Face Showed": "Chehre par kya nazar aaya",
+    "Babies do not form words with their lips, so this describes signs, not sentences.": "Bachay honton se lafz nahi banate. Yeh nishaniyan hain, jumlay nahi.",
+    "The baby's face was not visible long enough to read. Hold the phone closer, in good light, with the whole face in view.":
+      "Chehra itni der nazar nahi aaya ke parha ja sake. Phone qareeb rakhen, roshni achi ho aur poora chehra samne ho.",
+    "Face seen {seen}% of the time. Mouth open {open}%, eyes shut {shut}%.":
+      "Chehra {seen}% waqt nazar aaya. Munh {open}% waqt khula, aankhen {shut}% waqt band.",
+    "Lips opened and closed {count} times without sound": "Hont {count} dafa bina awaz ke khule aur band hue",
+    "Lips opened and closed {count} times without sound ({before} before crying began)": "Hont {count} dafa bina awaz ke khule aur band hue ({before} dafa rone se pehle)",
+    "Possible early hunger cue. Check when the last feed was.": "Bhook ka mumkin ibtidai ishara. Dekhen aakhri dafa doodh kab piya tha.",
+    "Long, quiet, wide mouth opening (looks like a yawn)": "Munh der tak khamoshi se poora khula (jamai lagti hai)",
+    "May be tired. Babies also yawn at other times, such as before a feed.": "Shayad thaka hua hai. Bachay doosre waqt bhi jamai lete hain, maslan doodh se pehle.",
+    "Eyes mostly closed while quiet": "Khamoshi mein aankhen zyada tar band",
+    "The baby may be drowsy.": "Shayad bachay ko neend aa rahi hai.",
+    "Strong distress face: eyes squeezed, brows pulled down, mouth wide open": "Sakht pareshani wala chehra: aankhen bheenchi, bhanwen neeche, munh khula",
+    "The baby is very upset. This face appears with pain, but the same face appears with other distress, so it cannot tell you the cause. Check the baby and the urgent signs below.":
+      "Bacha bohat pareshan hai. Aisa chehra dard mein hota hai, magar doosri pareshani mein bhi, is liye wajah is se pata nahi chalti. Bachay ko aur neeche di gayi khatray ki nishaniyan dekhen.",
+    "No clear face sign": "Chehre par koi saaf nishani nahi",
+    "This does not mean nothing is wrong. A calm face does not rule out pain.": "Is ka matlab yeh nahi ke sab theek hai. Pur-sukoon chehre ke saath bhi dard ho sakta hai.",
+
+    // Urgent signs
+    "Get medical help now if you see any of these": "In mein se kuch bhi nazar aaye to foran doctor ke paas jayen",
+    "These matter more than anything this app shows. Call your local emergency number or go to a doctor.": "Yeh nishaniyan app ke har nateejay se zyada ahem hain. Emergency number par call karen ya doctor ke paas jayen.",
+    "Temperature 38°C or more in a baby under 3 months, or 39°C or more at 3–6 months": "3 mahine se chhote bachay ko 38°C ya zyada bukhar, ya 3 se 6 mahine ke bachay ko 39°C ya zyada",
+    "Temperature below 36°C": "Jism ka darja 36°C se kam",
+    "Trouble breathing, or blue, grey or blotchy skin": "Saans mein mushkil, ya jild neeli, sarmai ya dhabbay wali",
+    "Floppy, very hard to wake, or having a fit (seizure)": "Jism dheela, bohat mushkil se jaagna, ya jhatke (daura)",
+    "A weak, high-pitched or non-stop cry that is not normal for your baby": "Kamzor, bohat bareek ya lagatar rona jo aap ke bachay ke liye mamool nahi",
+    "A rash that does not fade when pressed, or a bulging soft spot on the head": "Aise daanay jo dabane se halkay na hon, ya sar ka naram hissa phoola hua",
+    "No wet nappy for 8 hours": "8 ghantay se diaper geela nahi hua",
+
+    // Training
+    "Training Progress for Active Baby": "Is bachay ke baray mein app ne kitna seekha",
+    "{name}: {count} cries saved, {labels} reasons learned. Suggestions are on.": "{name}: {count} rone save, {labels} wajahen seekhin. Ishare chalu hain.",
+    "Learning about {name}: save at least {min} cries in at least {labels} reasons to turn on suggestions.":
+      "{name} ke baray mein seekh rahe hain: kam az kam {labels} wajahon mein {min} {min} rone save karen, phir ishare chalu honge.",
+    "Self-check on saved cries: the match was right {right} of {total} times. Always answering the most common reason would be right {guess} times.":
+      "Save kiye hue rone par jaanch: mel {total} mein se {right} dafa sahi nikla. Har dafa sab se aam wajah kehne se {guess} dafa sahi hota.",
+    "So far this is no better than guessing. Do not rely on the suggestions.": "Abhi yeh andazay se behtar nahi. Isharon par bharosa na karen.",
+    "{count} older cries stay in History but are not used for matching, because the way sound is measured has improved.":
+      "{count} purane rone Record mein mojood hain magar milane mein istemal nahi hote, kyunke awaz naapne ka tareeqa behtar kiya gaya hai.",
+    "{count} / {min} ready": "{count} / {min} tayyar",
+
+    // History
+    "Cry Log & Real Feedback Stats": "Rone ka record",
+    "Verified Cries": "Save rone",
+    "Confirmed Hits": "Sahi ishare",
+    "Real Accuracy": "Sahi hone ki sharah",
+    "Filter by label": "Wajah ke hisaab se dekhen",
+    "All categories": "Sab wajahen",
+    "Add a baby profile first to record cry logs.": "Pehle bachay ka profile banayen.",
+    "No cry logs recorded yet for this baby.": "Is bachay ka abhi koi record nahi.",
+    "Uploaded": "Upload",
+    "Live camera": "Camera",
+    "Live mic": "Mic",
+    "Confirmed suggestion": "Ishara sahi tha",
+    "Corrected from {name}": "Pehle ishara tha: {name}",
+    "Feed: {hours}h ago": "Doodh: {hours} ghantay pehle",
+    "Awake: {hours}h": "Jaag raha: {hours} ghantay",
+    "Diaper wet": "Diaper geela",
+    "Face: {signs}": "Chehra: {signs}",
+    "Change to: {name}": "Badal kar: {name}",
+    "Update": "Badlen",
+    "Delete": "Mitayen",
+
+    // Profiles
+    "Supports multiple infants and twins with isolated models.": "Ek se zyada bachay aur jurwan bhi. Har bachay ka record alag.",
+    "+ Add Baby": "+ Bacha shamil karen",
+    "No baby profiles yet. Tap '+ Add Baby' to create one.": "Abhi koi profile nahi. '+ Bacha shamil karen' dabayen.",
+    "{name} (Active)": "{name} (chuna hua)",
+    "{count} cries logged": "{count} rone save",
+    "Switch": "Chunen",
+    "Edit": "Tabdeeli",
+    "Edit Baby Profile": "Profile mein tabdeeli",
+    "Baby's name or nickname *": "Bachay ka naam *",
+    "e.g. Baby A / Zain": "maslan Zain",
+    "Birth date (optional)": "Paidaish ki tareekh (zaroori nahi)",
+    "Note (optional, e.g. Twin A)": "Note (zaroori nahi)",
+    "Cancel": "Rehne den",
+    "Save Profile": "Save karen",
+    "Age not set": "Umar nahi likhi",
+    "Expected soon": "Jald paidaish",
+    "{n} days old": "{n} din",
+    "{n} weeks old": "{n} haftay",
+    "{n} months old": "{n} mahine",
+    "Baby name is required.": "Bachay ka naam zaroori hai.",
+
+    // Settings
+    "Language": "Zaban",
+    "Detection & Learning Settings": "Pehchan aur seekhne ki settings",
+    "Cry gate sensitivity:": "Rona pakarne ki sensitivity:",
+    "Higher sensitivity lets softer cries through; lower rejects more room noise.": "Zyada karen to halka rona bhi pakra jayega; kam karen to shor kam pakra jayega.",
+    "Minimum verified cries per label to unlock suggestions:": "Ishare ke liye har wajah ke kam az kam rone:",
+    "How clear a match must be:": "Mel kitna saaf hona chahiye:",
+    "Higher means fewer but clearer suggestions. This is not the chance of being right.": "Zyada karen to ishare kam magar saaf honge. Yeh sahi hone ka imkaan nahi hai.",
+    "Save raw audio clips locally": "Asal awaz isi phone par save karen",
+    "Off by default to keep phone storage tiny. Fingerprints are always saved.": "Jagah bachane ke liye band hai. Awaz ke number hamesha save hote hain.",
+    "Light theme (daytime mode)": "Roshan rang (din ke liye)",
+    "Default is calm dark mode for night feeds.": "Raat ke liye gehra rang pehle se laga hai.",
+    "Backup & Device Data": "Backup aur data",
+    "Everything lives in IndexedDB (": "Sab kuch browser ke andar (",
+    "v1) inside your browser. Export JSON backups regularly so clearing browser data never erases your learning.": "v1) mein rehta hai. Backup banate rahen, taake browser saaf karne se record na mitay.",
+    "Export JSON Backup": "Backup banayen",
+    "Import JSON Backup": "Backup wapas layen",
+    "Wipe All Local Data": "Sara data mitayen",
+    "Storage: protected. The browser will not clear this data by itself.": "Data mehfooz hai. Browser ise khud nahi mitayega.",
+    "Storage: not protected yet. The browser may clear this data if the phone runs low on space, so keep backups. Installing the app helps.":
+      "Data abhi poori tarah mehfooz nahi. Phone mein jagah kam ho to browser ise mita sakta hai, is liye backup rakhen. App install karne se madad milti hai.",
+    "Privacy & Engine Info": "Privacy aur app ke baray mein",
+    "Stage 1: YAMNet baby-cry detector on this device, with a pitch-based gate as fallback.": "Pehla qadam: YAMNet isi phone par dekhta hai ke rona hai ya nahi.",
+    "Stage 2: 35-feature acoustic fingerprint (13 MFCC means/stds, F0 pitch, spectral & rhythm metrics).": "Doosra qadam: awaz ke 35 number naapay jate hain.",
+    "Face (optional): MediaPipe Face Landmarker, on this device. Camera pictures are measured and discarded, never saved.": "Chehra (marzi se): MediaPipe, isi phone par. Camera ki tasveer naap kar phenk di jati hai, save nahi hoti.",
+    "Model: Per-baby distance-weighted k-NN + centroid matching + care context fusion.": "Milana: naya rona isi bachay ke pehle ke rone se milaya jata hai.",
+    "Note: CryPattern is an observational parenting aid — not a medical device.": "Note: yeh app walidain ki madad ke liye hai, ilaj ya tashkhees ke liye nahi.",
+
+    // Messages and dialogs
+    "Import Backup": "Backup wapas layen",
+    "Merge with existing": "Mojooda data mein milayen",
+    "Replace all": "Sab badal den",
+    "Backup contains {profiles} baby profile(s) and {samples} cry sample(s). Backups hold no sound recordings: \"Replace all\" also deletes recordings of cries that are not in this file.":
+      "Backup mein {profiles} bachay aur {samples} rone hain. Backup mein awaz ki recording nahi hoti: \"Sab badal den\" se un rone ki recording bhi mit jayegi jo is file mein nahi.",
+    "Imported {profiles} profile(s) and {samples} cry sample(s)": "{profiles} bachay aur {samples} rone aa gaye",
+    "Imported {profiles} profile(s) and {samples} cry sample(s). {skipped} damaged entries were skipped.": "{profiles} bachay aur {samples} rone aa gaye. {skipped} kharab entries chhor di gayin.",
+    "Import failed: {error}": "Backup wapas nahi aa saka: {error}",
+    "Could not read backup file: {error}": "Backup file nahi khul saki: {error}",
+    "Invalid backup format.": "Yeh CryPattern ka backup nahi.",
+    "JSON backup exported (raw audio excluded)": "Backup ban gaya (awaz ki recording shamil nahi)",
+    "Export failed: {error}": "Backup nahi ban saka: {error}",
+    "Learned as {label} for {name}": "{name}: {label} ke taur par seekh liya",
+    "Failed to save cry sample: {error}": "Save nahi ho saka: {error}",
+    "Delete this cry entry and retrain the active baby's model?": "Yeh rona mita den? App ise bhool jayegi.",
+    "Sample deleted and model updated": "Mita diya gaya",
+    "Updated label to {name}": "Wajah badal di: {name}",
+    "Saved profile: {name}": "Save ho gaya: {name}",
+    "Could not save baby profile.": "Profile save nahi ho saka.",
+    "Switched to {name}": "Ab {name} chuna hua hai",
+    "Delete profile '{name}' and all learned cry samples for this baby? This cannot be undone.": "'{name}' ka profile aur is ke sab rone mita den? Yeh wapas nahi aayenge.",
+    "Deleted profile: {name}": "Mita diya: {name}",
+    "Permanently delete ALL baby profiles, cry logs, learned models, and settings from this device?": "Is phone se SAB bachay, rone aur settings hamesha ke liye mita den?",
+    "Type DELETE to confirm wiping all CryPattern data:": "Sab mitane ke liye DELETE likhen:",
+    "Wipe cancelled": "Nahi mitaya",
+    "All local CryPattern data wiped": "Sara data mita diya gaya",
+    "Could not save sensitivity setting": "Setting save nahi ho saki",
+    "Raw audio saving ON": "Awaz save karna chalu",
+    "Raw audio saving OFF": "Awaz save karna band",
+    "Could not open local browser storage (IndexedDB). Please disable strict private browsing or update your browser.":
+      "Browser ki storage nahi khul saki. Private browsing band karen ya browser update karen."
+  };
+
+  let language = "en";
+  const staticTexts = [];
+
+  function t(text, values) {
+    const template = (language === "ur" && ROMAN_URDU[text]) || text;
+    return template.replace(/\{(\w+)\}/g, (whole, key) =>
+      values && values[key] !== undefined ? String(values[key]) : whole
+    );
+  }
+
+  function squeeze(text) {
+    return text.replace(/\s+/g, " ").trim();
+  }
+
+  // Remembers the English text written in index.html. Call once, before the app changes the page.
+  function collectStaticTexts(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (squeeze(node.data) && !/^(SCRIPT|STYLE|CODE)$/.test(node.parentElement.tagName)) {
+        staticTexts.push({ english: node.data, shown: node.data, get: () => node.data, set: (v) => (node.data = v) });
+      }
+    }
+    for (const attr of ["placeholder", "aria-label"]) {
+      for (const el of root.querySelectorAll("[" + attr + "]")) {
+        const value = el.getAttribute(attr);
+        staticTexts.push({
+          english: value,
+          shown: value,
+          get: () => el.getAttribute(attr),
+          set: (v) => el.setAttribute(attr, v)
+        });
+      }
+    }
+  }
+
+  function setLanguage(next) {
+    language = next === "ur" ? "ur" : "en";
+    document.documentElement.lang = language === "ur" ? "ur-Latn" : "en";
+    for (const item of staticTexts) {
+      // Skip anything the app has since replaced with live text of its own.
+      if (item.get() !== item.shown) {
+        continue;
+      }
+      const key = squeeze(item.english);
+      item.shown = item.english.replace(/^(\s*)[\s\S]*?(\s*)$/, (_, before, after) => before + t(key) + after);
+      item.set(item.shown);
+    }
+  }
+
+  globalScope.CryPatternI18n = {
+    t,
+    setLanguage,
+    collectStaticTexts,
+    getLanguage: () => language,
+    listUntranslated: () => staticTexts.map((s) => squeeze(s.english)).filter((s) => !ROMAN_URDU[s])
+  };
+})(typeof window !== "undefined" ? window : globalThis);

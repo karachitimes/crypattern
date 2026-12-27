@@ -1,6 +1,8 @@
 (function (globalScope) {
   "use strict";
 
+  const { t } = globalScope.CryPatternI18n;
+
   const CRY_LABELS = [
     { id: "hungry", name: "Hungry", hint: "Feeding rhythm or overdue feed" },
     { id: "sleepy", name: "Sleepy / Tired", hint: "Over-tired, long wake window" },
@@ -21,9 +23,11 @@
   const KNN_WEIGHT = 0.6;
   const CENTROID_WEIGHT = 0.4;
   const MAX_K = 5;
+  // Sound stays in charge; the face only nudges, because face models are weaker on babies.
+  const FACE_WEIGHT = 0.25;
 
   function getLabelName(labelId) {
-    return LABEL_MAP[labelId] ? LABEL_MAP[labelId].name : labelId;
+    return LABEL_MAP[labelId] ? t(LABEL_MAP[labelId].name) : labelId;
   }
 
   function computeNormalization(samples) {
@@ -87,38 +91,20 @@
     const feedbackConfirmed = verified.filter((s) => s.feedbackOutcome === "confirmed").length;
     const feedbackCorrected = verified.filter((s) => s.feedbackOutcome === "corrected").length;
 
-    let normalization = null;
-    const centroids = {};
-
-    if (verified.length >= 2) {
-      normalization = computeNormalization(verified);
-      const dims = normalization.means.length;
-      const sums = {};
-      for (const sample of verified) {
-        if (!sums[sample.label]) {
-          sums[sample.label] = new Array(dims).fill(0);
-        }
-        const norm = normalizeVector(sample.features, normalization.means, normalization.stds);
-        for (let d = 0; d < dims; d += 1) {
-          sums[sample.label][d] += norm[d];
-        }
-      }
-      for (const lbl of Object.keys(sums)) {
-        centroids[lbl] = sums[lbl].map((val) => Number((val / labelCounts[lbl]).toFixed(5)));
-      }
-    }
+    const selfCheck = isReady
+      ? runSelfCheck(verified.filter((s) => readyLabels.includes(s.label)), readyLabels)
+      : null;
 
     return {
       profileId,
-      algorithm: "distance-weighted-knn-plus-centroid-v1",
+      algorithm: "distance-weighted-knn-plus-centroid-v2",
       updatedAt: new Date().toISOString(),
       totalVerified: verified.length,
       labelCounts,
       readyLabels,
       minSamplesPerLabel: threshold,
       isReady,
-      normalization,
-      centroids,
+      selfCheck,
       feedbackStats: {
         confirmed: feedbackConfirmed,
         corrected: feedbackCorrected,
@@ -126,6 +112,61 @@
       },
       version: previousModel ? (previousModel.version || 0) + 1 : 1
     };
+  }
+
+  function countLabels(samples) {
+    const counts = {};
+    for (const sample of samples) {
+      counts[sample.label] = (counts[sample.label] || 0) + 1;
+    }
+    return counts;
+  }
+
+  // Shares out a total of 1 between the labels by closeness of sound. Not a probability.
+  function scoreSound(featureVector, pool, labels) {
+    const { means, stds } = computeNormalization(pool);
+    const target = normalizeVector(featureVector, means, stds);
+    const rows = pool.map((s) => ({
+      label: s.label,
+      vector: normalizeVector(s.features, means, stds)
+    }));
+
+    const nearest = rows
+      .map((row) => ({ label: row.label, distance: euclideanDistance(target, row.vector) }))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, MAX_K);
+    const knnRaw = {};
+    const centroidRaw = {};
+    for (const lbl of labels) {
+      knnRaw[lbl] = 0;
+      const own = rows.filter((row) => row.label === lbl);
+      const centroid = target.map((_, d) => own.reduce((sum, row) => sum + row.vector[d], 0) / own.length);
+      const distance = euclideanDistance(target, centroid) / Math.sqrt(target.length);
+      centroidRaw[lbl] = Math.exp(-distance * 1.4);
+    }
+    for (const neighbor of nearest) {
+      knnRaw[neighbor.label] += 1 / (neighbor.distance + 0.15);
+    }
+
+    const knn = normalizeScores(knnRaw);
+    const centroid = normalizeScores(centroidRaw);
+    const scores = {};
+    for (const lbl of labels) {
+      scores[lbl] = KNN_WEIGHT * knn[lbl] + CENTROID_WEIGHT * centroid[lbl];
+    }
+    return scores;
+  }
+
+  // Hides each saved cry in turn and checks whether the others name it correctly.
+  // "guess" is what always answering the most common label would have scored.
+  function runSelfCheck(pool, labels) {
+    let right = 0;
+    for (const sample of pool) {
+      const scores = scoreSound(sample.features, pool.filter((s) => s !== sample), labels);
+      const top = labels.reduce((best, lbl) => (scores[lbl] > scores[best] ? lbl : best), labels[0]);
+      right += top === sample.label ? 1 : 0;
+    }
+    return { total: pool.length, right, guess: Math.max(...Object.values(countLabels(pool))) };
   }
 
   function computeContextMultipliers(labels, context) {
@@ -152,7 +193,7 @@
       if (hoursSinceFeed >= 2.5) {
         if (multipliers.hungry !== undefined) {
           multipliers.hungry *= 1.38;
-          appliedNotes.push("Feed overdue (" + hoursSinceFeed.toFixed(1) + "h): nudged Hungry up");
+          appliedNotes.push(t("Feed overdue ({hours}h): nudged Hungry up", { hours: hoursSinceFeed.toFixed(1) }));
         }
       } else if (hoursSinceFeed <= 0.75) {
         if (multipliers.hungry !== undefined) {
@@ -160,9 +201,9 @@
         }
         if (context.burpedAfterFeed === "no" && multipliers.gas !== undefined) {
           multipliers.gas *= 1.35;
-          appliedNotes.push("Recent feed without burp: nudged Gas / Burp up");
+          appliedNotes.push(t("Recent feed without burp: nudged Gas / Burp up"));
         } else {
-          appliedNotes.push("Recently fed (" + hoursSinceFeed.toFixed(1) + "h ago): lowered Hungry weight");
+          appliedNotes.push(t("Recently fed ({hours}h ago): lowered Hungry weight", { hours: hoursSinceFeed.toFixed(1) }));
         }
       }
     }
@@ -170,7 +211,7 @@
     if (Number.isFinite(hoursSinceSleep) && hoursSinceSleep >= 0) {
       if (hoursSinceSleep >= 2.0 && multipliers.sleepy !== undefined) {
         multipliers.sleepy *= 1.32;
-        appliedNotes.push("Awake " + hoursSinceSleep.toFixed(1) + "h: nudged Sleepy up");
+        appliedNotes.push(t("Awake {hours}h: nudged Sleepy up", { hours: hoursSinceSleep.toFixed(1) }));
       } else if (hoursSinceSleep <= 0.5 && multipliers.sleepy !== undefined) {
         multipliers.sleepy *= 0.82;
       }
@@ -178,7 +219,7 @@
 
     if (context.diaperWet === "yes" && multipliers.discomfort !== undefined) {
       multipliers.discomfort *= 1.35;
-      appliedNotes.push("Wet diaper noted: nudged Discomfort up");
+      appliedNotes.push(t("Wet diaper noted: nudged Discomfort up"));
     }
 
     return { multipliers, appliedNotes };
@@ -197,9 +238,44 @@
     return normalized;
   }
 
-  function predictCry(featureVector, verifiedSamples, modelState, context, config) {
+  // Compares this face with the baby's own earlier faces. Returns null until every ready label has enough.
+  function scoreFace(faceFeatures, samples, readyLabels, minSamples) {
+    if (!Array.isArray(faceFeatures)) {
+      return null;
+    }
+    const pool = samples
+      .filter(
+        (s) =>
+          readyLabels.includes(s.label) &&
+          s.face &&
+          Array.isArray(s.face.features) &&
+          s.face.features.length === faceFeatures.length
+      )
+      .map((s) => ({ label: s.label, features: s.face.features }));
+    const enough = readyLabels.every(
+      (lbl) => pool.filter((s) => s.label === lbl).length >= minSamples
+    );
+    if (!enough) {
+      return null;
+    }
+
+    const { means, stds } = computeNormalization(pool);
+    const target = normalizeVector(faceFeatures, means, stds);
+    const raw = {};
+    for (const lbl of readyLabels) {
+      const rows = pool.filter((s) => s.label === lbl);
+      const centroid = means.map(
+        (_, d) => rows.reduce((sum, s) => sum + s.features[d], 0) / rows.length
+      );
+      const dist = euclideanDistance(target, normalizeVector(centroid, means, stds));
+      raw[lbl] = Math.exp((-dist / Math.sqrt(target.length)) * 1.4);
+    }
+    return normalizeScores(raw);
+  }
+
+  function predictCry(featureVector, verifiedSamples, context, config) {
     const minSamples = Math.max(1, Number(config && config.minSamplesPerLabel) || 3);
-    const confThreshold = Math.min(0.95, Math.max(0.25, Number(config && config.confidenceThreshold) || 0.5));
+    const minClarity = Math.min(0.9, Math.max(0.05, Number(config && config.matchClarity) || 0.25));
 
     const eligibleLabels = {};
     for (const sample of verifiedSamples) {
@@ -209,21 +285,20 @@
     }
     const readyLabels = Object.keys(eligibleLabels).filter((lbl) => eligibleLabels[lbl] >= minSamples);
 
-    if (!modelState || !modelState.normalization || readyLabels.length < MIN_REQUIRED_LABELS) {
+    if (readyLabels.length < MIN_REQUIRED_LABELS) {
       return {
         status: "cold_start",
         suggestedLabel: null,
-        confidence: 0,
+        clarity: 0,
         readyLabels,
         labelCounts: eligibleLabels,
         minSamplesPerLabel: minSamples,
         minRequiredLabels: MIN_REQUIRED_LABELS,
         reason:
-          "Learning mode: record and confirm at least " +
-          minSamples +
-          " cries in at least " +
-          MIN_REQUIRED_LABELS +
-          " categories (e.g. Hungry & Sleepy) to unlock suggestions."
+          t(
+            "Learning mode: record and confirm at least {min} cries in at least {labels} categories (e.g. Hungry & Sleepy) to unlock suggestions.",
+            { min: minSamples, labels: MIN_REQUIRED_LABELS }
+          )
       };
     }
 
@@ -231,57 +306,25 @@
     const trainingPool = verifiedSamples.filter(
       (s) => s.verified && readyLabels.includes(s.label) && Array.isArray(s.features)
     );
-    const { means, stds } = modelState.normalization;
-    const targetNorm = normalizeVector(featureVector, means, stds);
+    const acousticScores = scoreSound(featureVector, trainingPool, readyLabels);
 
-    const neighbors = trainingPool
-      .map((sample) => {
-        const sampleNorm = normalizeVector(sample.features, means, stds);
-        return {
-          id: sample.id,
-          label: sample.label,
-          createdAt: sample.createdAt,
-          distance: euclideanDistance(targetNorm, sampleNorm)
-        };
-      })
-      .sort((a, b) => a.distance - b.distance);
-
-    const k = Math.min(MAX_K, neighbors.length);
-    const topNeighbors = neighbors.slice(0, k);
-
-    const knnRaw = {};
-    for (const lbl of readyLabels) {
-      knnRaw[lbl] = 0;
-    }
-    for (const neighbor of topNeighbors) {
-      const weight = 1 / (neighbor.distance + 0.15);
-      knnRaw[neighbor.label] += weight;
-    }
-    const knnScores = normalizeScores(knnRaw);
-
-    const centroidRaw = {};
-    for (const lbl of readyLabels) {
-      const centroid = modelState.centroids[lbl];
-      if (!centroid) {
-        centroidRaw[lbl] = 0;
-        continue;
-      }
-      const dist = euclideanDistance(targetNorm, centroid);
-      // Scale distance softly relative to feature dimensionality for stable probabilities.
-      const scaledDist = dist / Math.sqrt(Math.max(1, targetNorm.length));
-      centroidRaw[lbl] = Math.exp(-scaledDist * 1.4);
-    }
-    const centroidScores = normalizeScores(centroidRaw);
-
-    const acousticScores = {};
-    for (const lbl of readyLabels) {
-      acousticScores[lbl] = KNN_WEIGHT * knnScores[lbl] + CENTROID_WEIGHT * centroidScores[lbl];
-    }
+    const faceScores = scoreFace(
+      config && config.faceFeatures,
+      trainingPool,
+      readyLabels,
+      minSamples
+    );
 
     const { multipliers, appliedNotes } = computeContextMultipliers(readyLabels, context);
+    if (faceScores) {
+      appliedNotes.push(t("Face compared with this baby's earlier faces"));
+    }
     const fusedRaw = {};
     for (const lbl of readyLabels) {
-      fusedRaw[lbl] = acousticScores[lbl] * multipliers[lbl];
+      const senses = faceScores
+        ? (1 - FACE_WEIGHT) * acousticScores[lbl] + FACE_WEIGHT * faceScores[lbl]
+        : acousticScores[lbl];
+      fusedRaw[lbl] = senses * multipliers[lbl];
     }
     const finalScores = normalizeScores(fusedRaw);
 
@@ -290,31 +333,28 @@
         label: lbl,
         name: getLabelName(lbl),
         finalScore: finalScores[lbl],
-        acousticScore: acousticScores[lbl],
-        knnScore: knnScores[lbl],
-        centroidScore: centroidScores[lbl]
+        acousticScore: acousticScores[lbl]
       }))
       .sort((a, b) => b.finalScore - a.finalScore);
 
     const top = ranked[0];
     const secondScore = ranked.length > 1 ? ranked[1].finalScore : 0;
     const margin = top.finalScore - secondScore;
+    // 0 = no better than an even split between the labels, 1 = only one label fits.
+    // A raw score cannot be used here: with two labels the winner always has at least half.
+    const even = 1 / readyLabels.length;
+    const clarity = (top.finalScore - even) / (1 - even);
 
-    if (top.finalScore < confThreshold || margin < MIN_CONFIDENCE_MARGIN) {
+    if (clarity < minClarity || margin < MIN_CONFIDENCE_MARGIN) {
       return {
         status: "low_confidence",
         suggestedLabel: null,
-        confidence: Number(top.finalScore.toFixed(3)),
+        clarity: Number(clarity.toFixed(3)),
         margin: Number(margin.toFixed(3)),
         ranked,
         contextNotes: appliedNotes,
-        topNeighbors: topNeighbors.slice(0, 3),
         reason:
-          "Uncertain match (" +
-          Math.round(top.finalScore * 100) +
-          "% top score, threshold " +
-          Math.round(confThreshold * 100) +
-          "%). Rather than guessing, please pick the real reason below to teach the app."
+          t("No clear match with earlier cries. Rather than guessing, please pick the real reason below to teach the app.")
       };
     }
 
@@ -322,12 +362,11 @@
       status: "suggested",
       suggestedLabel: top.label,
       suggestedName: top.name,
-      confidence: Number(top.finalScore.toFixed(3)),
+      clarity: Number(clarity.toFixed(3)),
       margin: Number(margin.toFixed(3)),
       ranked,
       contextNotes: appliedNotes,
-      topNeighbors: topNeighbors.slice(0, 3),
-      reason: "Matched against " + trainingPool.length + " verified cries for this baby."
+      comparedWith: trainingPool.length
     };
   }
 

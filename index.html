@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#141d2b">
   <meta name="description" content="Privacy-first, offline-capable baby cry pattern tracker stored locally on your device.">
+  <!-- Browser-enforced: this page may only talk to its own site, so nothing can be uploaded elsewhere. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>CryPattern — Private Baby Cry Tracker</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
@@ -41,15 +43,27 @@
 
       <div id="analyze-workspace">
         <div class="card">
-          <h2 class="card-title">1. Capture or Upload Cry Audio</h2>
+          <h2 class="card-title">1. Record or Upload the Cry</h2>
           <p class="card-subtitle">
-            Record 3–10 seconds when the baby cries, or upload an existing audio clip. Audio is processed strictly on this device.
+            Record 3–10 seconds, or upload an audio or video clip. With the camera on, start before the crying peaks so quiet lip movements are seen too. Everything stays on this device.
           </p>
+          <div class="camera-options">
+            <label class="check-label"><input id="use-camera" type="checkbox"> Read the face too (camera)</label>
+            <select id="camera-facing" class="profile-select" aria-label="Which camera" hidden>
+              <option value="environment">Back camera</option>
+              <option value="user">Front camera</option>
+            </select>
+          </div>
           <div class="btn-row">
             <button id="record-btn" class="btn btn-primary" type="button">Record Live</button>
             <button id="stop-record-btn" class="btn btn-warm" type="button" hidden>Stop &amp; Analyze</button>
-            <label for="audio-file-input" class="file-upload-label">Upload Audio</label>
-            <input id="audio-file-input" class="hidden-input" type="file" accept="audio/*">
+            <label for="media-file-input" class="file-upload-label">Upload Audio / Video</label>
+            <input id="media-file-input" class="hidden-input" type="file" accept="audio/*,video/*">
+          </div>
+          <div id="camera-stage" class="camera-stage" hidden>
+            <video id="camera-video" muted playsinline></video>
+            <canvas id="camera-overlay" aria-hidden="true"></canvas>
+            <div id="camera-hint" class="camera-hint" role="status">Looking for the baby's face…</div>
           </div>
           <canvas id="waveform-canvas" class="waveform-canvas" width="600" height="120"></canvas>
           <div class="record-status">
@@ -121,7 +135,14 @@
             <div id="context-notes-list" class="muted" style="margin-top: 8px;"></div>
           </div>
 
-          <div style="margin-top: 16px;">
+          <div id="face-result" class="face-result" hidden>
+            <p class="card-title" style="font-size: 0.94rem;">What the Face Showed</p>
+            <p id="face-summary" class="muted"></p>
+            <ul id="face-observations"></ul>
+            <p class="muted">Babies do not form words with their lips, so this describes signs, not sentences.</p>
+          </div>
+
+          <div id="teach-section" style="margin-top: 16px;">
             <p class="card-title" style="font-size: 0.94rem;">Confirm or Teach the Real Reason</p>
             <p class="card-subtitle" style="margin-bottom: 8px;">
               Tap what actually soothed your baby. Only verified labels train this baby's model.
@@ -130,10 +151,26 @@
           </div>
         </div>
 
+        <details class="card urgent-card">
+          <summary>Get medical help now if you see any of these</summary>
+          <p class="muted">These matter more than anything this app shows. Call your local emergency number or go to a doctor.</p>
+          <ul>
+            <li>Temperature 38&deg;C or more in a baby under 3 months, or 39&deg;C or more at 3&ndash;6 months</li>
+            <li>Temperature below 36&deg;C</li>
+            <li>Trouble breathing, or blue, grey or blotchy skin</li>
+            <li>Floppy, very hard to wake, or having a fit (seizure)</li>
+            <li>A weak, high-pitched or non-stop cry that is not normal for your baby</li>
+            <li>A rash that does not fade when pressed, or a bulging soft spot on the head</li>
+            <li>No wet nappy for 8 hours</li>
+          </ul>
+        </details>
+
         <div id="readiness-summary-card" class="card">
           <h2 class="card-title">Training Progress for Active Baby</h2>
           <p id="readiness-summary-text" class="card-subtitle"></p>
           <div id="readiness-bars"></div>
+          <p id="self-check-text" class="muted" hidden></p>
+          <p id="old-samples-text" class="muted" hidden></p>
         </div>
       </div>
     </section>
@@ -185,6 +222,13 @@
       <div class="card">
         <h2 class="card-title">Detection &amp; Learning Settings</h2>
         <div class="field">
+          <label for="setting-language">Language</label>
+          <select id="setting-language">
+            <option value="en">English</option>
+            <option value="ur">Roman Urdu</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="setting-sensitivity">
             Cry gate sensitivity: <span id="val-sensitivity" class="range-value">50%</span>
           </label>
@@ -200,11 +244,11 @@
         </div>
         <div class="field">
           <label for="setting-confidence">
-            Suggestion confidence threshold:
-            <span id="val-confidence" class="range-value">50%</span>
+            How clear a match must be:
+            <span id="val-confidence" class="range-value">25%</span>
           </label>
-          <input id="setting-confidence" type="range" min="35" max="85" step="5" value="50">
-          <span class="muted">App stays silent and asks you to label when confidence is below this line.</span>
+          <input id="setting-confidence" type="range" min="10" max="70" step="5" value="25">
+          <span class="muted">Higher means fewer but clearer suggestions. This is not the chance of being right.</span>
         </div>
 
         <div class="toggle-row">
@@ -234,6 +278,7 @@
           <label for="import-backup-input" class="file-upload-label">Import JSON Backup</label>
           <input id="import-backup-input" class="hidden-input" type="file" accept="application/json,.json">
         </div>
+        <p id="storage-status" class="muted"></p>
         <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;">
         <button id="wipe-data-btn" class="btn btn-danger btn-full" type="button">Wipe All Local Data</button>
       </div>
@@ -241,8 +286,9 @@
       <div class="card">
         <h2 class="card-title">Privacy &amp; Engine Info</h2>
         <p class="muted" style="margin: 0;">
-          Stage 1: Local Acoustic DSP Gate (pitch periodicity + newborn cry band 300–3200 Hz, offline).<br>
+          Stage 1: YAMNet baby-cry detector on this device, with a pitch-based gate as fallback.<br>
           Stage 2: 35-feature acoustic fingerprint (13 MFCC means/stds, F0 pitch, spectral &amp; rhythm metrics).<br>
+          Face (optional): MediaPipe Face Landmarker, on this device. Camera pictures are measured and discarded, never saved.<br>
           Model: Per-baby distance-weighted k-NN + centroid matching + care context fusion.<br>
           Note: CryPattern is an observational parenting aid — not a medical device.
         </p>
@@ -306,9 +352,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="./i18n.js"></script>
   <script src="./db.js"></script>
   <script src="./audio-features.js"></script>
   <script src="./classifier.js"></script>
+  <script src="./cry-detector.js"></script>
+  <script src="./face-reader.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

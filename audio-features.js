@@ -9,7 +9,10 @@
   const MEL_MIN_HZ = 100;
   const MEL_MAX_HZ = 7600;
   const CRY_F0_MIN_HZ = 220;
-  const CRY_F0_MAX_HZ = 800;
+  // Very high-pitched cries pass 1000 Hz, so search well above the usual 400-600 Hz.
+  const CRY_F0_MAX_HZ = 2000;
+  // Raise whenever the measurements change: fingerprints of different versions must not be compared.
+  const FEATURE_VERSION = 2;
   const MAX_ANALYZED_SECONDS = 30;
   const MIN_RECORDING_SECONDS = 0.4;
 
@@ -146,20 +149,40 @@
     }
   }
 
-  function resampleMonoLinear(samples, sourceRate, targetRate) {
+  const SINC_ZEROS = 16;
+  const SINC_STEPS = 256;
+  const SINC_TABLE = (() => {
+    const table = new Float32Array(SINC_ZEROS * SINC_STEPS + 2);
+    table[0] = 1;
+    for (let i = 1; i <= SINC_ZEROS * SINC_STEPS; i += 1) {
+      const x = i / SINC_STEPS;
+      const hann = 0.5 * (1 + Math.cos((Math.PI * x) / SINC_ZEROS));
+      table[i] = (Math.sin(Math.PI * x) / (Math.PI * x)) * hann;
+    }
+    return table;
+  })();
+
+  // Windowed-sinc resampling. Removes sound above the new limit, which would otherwise fold
+  // back into the cry band as tones the baby never made.
+  function resampleMono(samples, sourceRate, targetRate) {
     if (sourceRate === targetRate) {
       return samples;
     }
     const ratio = sourceRate / targetRate;
+    const cutoff = Math.min(1, 0.95 / ratio);
+    const reach = SINC_ZEROS / cutoff;
     const outLength = Math.max(1, Math.floor(samples.length / ratio));
     const output = new Float32Array(outLength);
 
     for (let i = 0; i < outLength; i += 1) {
-      const srcPos = i * ratio;
-      const lowIdx = Math.floor(srcPos);
-      const highIdx = Math.min(samples.length - 1, lowIdx + 1);
-      const frac = srcPos - lowIdx;
-      output[i] = samples[lowIdx] * (1 - frac) + samples[highIdx] * frac;
+      const center = i * ratio;
+      const first = Math.max(0, Math.ceil(center - reach));
+      const last = Math.min(samples.length - 1, Math.floor(center + reach));
+      let sum = 0;
+      for (let k = first; k <= last; k += 1) {
+        sum += samples[k] * SINC_TABLE[(Math.abs(k - center) * cutoff * SINC_STEPS + 0.5) | 0];
+      }
+      output[i] = sum * cutoff;
     }
     return output;
   }
@@ -194,7 +217,7 @@
   }
 
   function estimatePitchAutocorr(frame, sampleRate, minHz, maxHz) {
-    const minLag = Math.floor(sampleRate / maxHz);
+    const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
     const maxLag = Math.min(frame.length - 2, Math.ceil(sampleRate / minHz));
 
     let energy0 = 0;
@@ -205,28 +228,44 @@
       return { f0: 0, periodicity: 0 };
     }
 
-    let bestLag = 0;
-    let bestCorr = 0;
-    for (let lag = minLag; lag <= maxLag; lag += 1) {
+    // Each overlap is divided by its own energy, so long and short lags compete fairly.
+    const corr = new Float32Array(maxLag + 2);
+    for (let lag = minLag - 1; lag <= maxLag + 1; lag += 1) {
       let sum = 0;
+      let energyA = 0;
+      let energyB = 0;
       const limit = frame.length - lag;
       for (let i = 0; i < limit; i += 1) {
         sum += frame[i] * frame[i + lag];
+        energyA += frame[i] * frame[i];
+        energyB += frame[i + lag] * frame[i + lag];
       }
-      const normCorr = sum / energy0;
-      if (normCorr > bestCorr) {
-        bestCorr = normCorr;
-        bestLag = lag;
-      }
+      corr[lag] = sum / Math.sqrt(energyA * energyB + 1e-12);
     }
 
-    if (bestLag === 0) {
+    // Interpolate each peak: at high pitch the true period falls between whole samples.
+    const peaks = [];
+    let best = 0;
+    for (let lag = minLag; lag <= maxLag; lag += 1) {
+      const left = corr[lag - 1];
+      const mid = corr[lag];
+      const right = corr[lag + 1];
+      if (mid <= 0 || mid < left || mid < right) {
+        continue;
+      }
+      const curve = left - 2 * mid + right;
+      const shift = curve < 0 ? (0.5 * (left - right)) / curve : 0;
+      const height = Math.min(1, mid - 0.25 * (left - right) * shift);
+      peaks.push({ lag: lag + shift, height });
+      best = Math.max(best, height);
+    }
+
+    // Every multiple of the period also peaks; the shortest strong one is the real pitch.
+    const peak = peaks.find((p) => p.height >= best * 0.88);
+    if (!peak) {
       return { f0: 0, periodicity: 0 };
     }
-    return {
-      f0: sampleRate / bestLag,
-      periodicity: Math.max(0, Math.min(1, bestCorr))
-    };
+    return { f0: sampleRate / peak.lag, periodicity: Math.max(0, peak.height) };
   }
 
   function meanAndStd(values) {
@@ -261,9 +300,8 @@
   // Analyzes a mono Float32Array at the specified sampleRate (exported directly for unit testing).
   function analyzePcmSignal(rawMonoSamples, sourceSampleRate, sensitivity) {
     const sens = typeof sensitivity === "number" ? Math.min(0.95, Math.max(0.05, sensitivity)) : 0.5;
-    const resampled = resampleMonoLinear(rawMonoSamples, sourceSampleRate, TARGET_SAMPLE_RATE);
-    const maxSamples = TARGET_SAMPLE_RATE * MAX_ANALYZED_SECONDS;
-    const trimmed = resampled.length > maxSamples ? resampled.subarray(0, maxSamples) : resampled;
+    const maxSamples = Math.round(sourceSampleRate * MAX_ANALYZED_SECONDS);
+    const trimmed = resampleMono(rawMonoSamples.subarray(0, maxSamples), sourceSampleRate, TARGET_SAMPLE_RATE);
     const durationSeconds = trimmed.length / TARGET_SAMPLE_RATE;
 
     if (durationSeconds < MIN_RECORDING_SECONDS) {
@@ -509,6 +547,22 @@
     };
   }
 
+  // Loudness every 50 ms, used to tell silent lip movement from crying.
+  function computeEnvelope(samples, sampleRate) {
+    const stepSeconds = 0.05;
+    const step = Math.max(1, Math.round(sampleRate * stepSeconds));
+    const values = [];
+    for (let start = 0; start < samples.length; start += step) {
+      const end = Math.min(samples.length, start + step);
+      let sumSq = 0;
+      for (let i = start; i < end; i += 1) {
+        sumSq += samples[i] * samples[i];
+      }
+      values.push(Math.sqrt(sumSq / (end - start)));
+    }
+    return { stepSeconds, values };
+  }
+
   async function analyzeAudioBlob(blob, sensitivity) {
     const AudioCtx = globalScope.AudioContext || globalScope.webkitAudioContext;
     if (!AudioCtx) {
@@ -530,7 +584,12 @@
         }
       }
 
-      return analyzePcmSignal(mono, audioBuffer.sampleRate, sensitivity);
+      const firstPart = mono.subarray(0, Math.round(audioBuffer.sampleRate * MAX_ANALYZED_SECONDS));
+      const mono16k = resampleMono(firstPart, audioBuffer.sampleRate, TARGET_SAMPLE_RATE);
+      const analysis = analyzePcmSignal(mono16k, TARGET_SAMPLE_RATE, sensitivity);
+      analysis.envelope = computeEnvelope(mono, audioBuffer.sampleRate);
+      analysis.mono16k = mono16k;
+      return analysis;
     } finally {
       if (typeof audioCtx.close === "function") {
         audioCtx.close().catch(() => {});
@@ -540,8 +599,11 @@
 
   globalScope.CryPatternAudio = {
     FEATURE_NAMES,
+    FEATURE_VERSION,
     TARGET_SAMPLE_RATE,
     analyzePcmSignal,
+    resampleMono,
+    computeEnvelope,
     analyzeAudioBlob
   };
 })(typeof window !== "undefined" ? window : globalThis);

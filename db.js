@@ -1,7 +1,8 @@
 (function (globalScope) {
   "use strict";
 
-  const DB_NAME = "crypattern_db";
+  // The test page sets its own name so tests never touch a real baby's data.
+  const DB_NAME = globalScope.CRYPATTERN_DB_NAME || "crypattern_db";
   const DB_VERSION = 1;
 
   const STORES = {
@@ -15,7 +16,8 @@
     activeProfileId: null,
     crySensitivity: 0.5,
     minSamplesPerLabel: 3,
-    confidenceThreshold: 0.5,
+    matchClarity: 0.25,
+    language: "en",
     saveAudioBlobs: false,
     theme: "dark"
   };
@@ -201,12 +203,14 @@
       label: sampleInput.label || null,
       verified: Boolean(sampleInput.label),
       suggestedLabel: sampleInput.suggestedLabel || null,
-      confidence: typeof sampleInput.confidence === "number" ? sampleInput.confidence : null,
+      clarity: typeof sampleInput.clarity === "number" ? sampleInput.clarity : null,
       feedbackOutcome: sampleInput.feedbackOutcome || "labeled_direct",
       cryScore: typeof sampleInput.cryScore === "number" ? sampleInput.cryScore : 0,
       durationSeconds: typeof sampleInput.durationSeconds === "number" ? sampleInput.durationSeconds : 0,
       voicedSeconds: typeof sampleInput.voicedSeconds === "number" ? sampleInput.voicedSeconds : 0,
       features: sampleInput.features.map((val) => (Number.isFinite(val) ? val : 0)),
+      featureVersion: sampleInput.featureVersion || 1,
+      face: sampleInput.face || null,
       context: sampleInput.context || {},
       notes: typeof sampleInput.notes === "string" ? sampleInput.notes.trim().slice(0, 240) : "",
       audioBlob: sampleInput.audioBlob instanceof Blob ? sampleInput.audioBlob : null,
@@ -241,6 +245,17 @@
     store.put(existing);
     await transactionToPromise(tx);
     return existing;
+  }
+
+  async function updateSampleFeatures(sampleId, features, featureVersion) {
+    const db = await openDatabase();
+    const tx = db.transaction(STORES.SAMPLES, "readwrite");
+    const store = tx.objectStore(STORES.SAMPLES);
+    const existing = await requestToPromise(store.get(sampleId));
+    if (existing) {
+      store.put(Object.assign(existing, { features, featureVersion }));
+    }
+    await transactionToPromise(tx);
   }
 
   async function deleteSample(sampleId) {
@@ -323,6 +338,81 @@
     );
   }
 
+  function textOr(value, fallback) {
+    return typeof value === "string" ? value : fallback;
+  }
+
+  function numberOr(value, fallback) {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  }
+
+  // Backup files can be damaged or hand-edited; the pages assume these types, so enforce them here.
+  function cleanImportedProfile(raw) {
+    if (!raw || typeof raw.id !== "string" || typeof raw.name !== "string" || !raw.name.trim()) {
+      return null;
+    }
+    const nowIso = new Date().toISOString();
+    return {
+      id: raw.id,
+      name: raw.name.trim().slice(0, 60),
+      birthDate: textOr(raw.birthDate, ""),
+      note: textOr(raw.note, "").slice(0, 120),
+      createdAt: textOr(raw.createdAt, nowIso),
+      updatedAt: textOr(raw.updatedAt, nowIso)
+    };
+  }
+
+  function cleanImportedFace(raw) {
+    const usable =
+      raw &&
+      typeof raw === "object" &&
+      Array.isArray(raw.features) &&
+      raw.features.every(Number.isFinite) &&
+      Array.isArray(raw.observations);
+    return usable
+      ? Object.assign({}, raw, {
+          observations: raw.observations.filter((o) => o && typeof o.id === "string")
+        })
+      : null;
+  }
+
+  function cleanImportedSample(raw) {
+    if (
+      !raw ||
+      typeof raw.id !== "string" ||
+      typeof raw.profileId !== "string" ||
+      !Array.isArray(raw.features) ||
+      !raw.features.length ||
+      !raw.features.every(Number.isFinite)
+    ) {
+      return null;
+    }
+    const nowIso = new Date().toISOString();
+    const label = textOr(raw.label, null);
+    return {
+      id: raw.id,
+      profileId: raw.profileId,
+      createdAt: textOr(raw.createdAt, nowIso),
+      updatedAt: textOr(raw.updatedAt, nowIso),
+      source: textOr(raw.source, "mic"),
+      label,
+      verified: Boolean(label),
+      suggestedLabel: textOr(raw.suggestedLabel, null),
+      clarity: numberOr(raw.clarity, null),
+      feedbackOutcome: textOr(raw.feedbackOutcome, "labeled_direct"),
+      cryScore: numberOr(raw.cryScore, 0),
+      durationSeconds: numberOr(raw.durationSeconds, 0),
+      voicedSeconds: numberOr(raw.voicedSeconds, 0),
+      features: raw.features,
+      featureVersion: numberOr(raw.featureVersion, 1),
+      face: cleanImportedFace(raw.face),
+      context: raw.context && typeof raw.context === "object" ? raw.context : {},
+      notes: textOr(raw.notes, "").slice(0, 240),
+      audioBlob: null,
+      audioMimeType: null
+    };
+  }
+
   async function importBackup(payload, mode) {
     if (!isValidBackupPayload(payload)) {
       throw new Error("This file is not a valid CryPattern JSON backup.");
@@ -339,6 +429,11 @@
     const modelStore = tx.objectStore(STORES.MODELS);
     const settingStore = tx.objectStore(STORES.SETTINGS);
 
+    // Backups never contain recordings, so keep the ones already on this device for the same cries.
+    const onDevice = new Map(
+      (await requestToPromise(sampleStore.getAll())).map((sample) => [sample.id, sample])
+    );
+
     if (mode === "replace") {
       profileStore.clear();
       sampleStore.clear();
@@ -347,25 +442,34 @@
     }
 
     let profileCount = 0;
-    for (const profile of payload.data.profiles) {
-      if (profile && typeof profile.id === "string" && typeof profile.name === "string") {
+    for (const raw of payload.data.profiles) {
+      const profile = cleanImportedProfile(raw);
+      if (profile) {
         profileStore.put(profile);
         profileCount += 1;
       }
     }
 
     let sampleCount = 0;
-    for (const sample of payload.data.samples) {
-      if (
-        sample &&
-        typeof sample.id === "string" &&
-        typeof sample.profileId === "string" &&
-        Array.isArray(sample.features)
-      ) {
-        const sanitized = Object.assign({}, sample, { audioBlob: null, audioMimeType: null });
-        sampleStore.put(sanitized);
-        sampleCount += 1;
+    let skippedCount = 0;
+    for (const raw of payload.data.samples) {
+      const sample = cleanImportedSample(raw);
+      if (!sample) {
+        skippedCount += 1;
+        continue;
       }
+      const existing = onDevice.get(sample.id);
+      if (mode !== "replace" && existing && (existing.updatedAt || "") > sample.updatedAt) {
+        // This device holds a later correction of the same cry.
+        sampleCount += 1;
+        continue;
+      }
+      if (existing && existing.audioBlob) {
+        sample.audioBlob = existing.audioBlob;
+        sample.audioMimeType = existing.audioMimeType;
+      }
+      sampleStore.put(sample);
+      sampleCount += 1;
     }
 
     for (const model of payload.data.models) {
@@ -375,13 +479,17 @@
     }
 
     for (const setting of payload.data.settings) {
-      if (setting && Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, setting.key)) {
+      if (
+        setting &&
+        Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, setting.key) &&
+        (setting.key === "activeProfileId" || typeof setting.value === typeof DEFAULT_SETTINGS[setting.key])
+      ) {
         settingStore.put({ key: setting.key, value: setting.value });
       }
     }
 
     await transactionToPromise(tx);
-    return { profileCount, sampleCount };
+    return { profileCount, sampleCount, skippedCount };
   }
 
   async function wipeAllData() {
@@ -411,6 +519,7 @@
     listSamplesByProfile,
     saveSample,
     updateSampleLabel,
+    updateSampleFeatures,
     deleteSample,
     getModel,
     saveModel,

@@ -1,0 +1,199 @@
+(async function () {
+  "use strict";
+
+  const DB = window.CryPatternDB;
+  const Audio = window.CryPatternAudio;
+  const Classifier = window.CryPatternClassifier;
+  const Face = window.CryPatternFace;
+  const I18n = window.CryPatternI18n;
+  const RATE = 16000;
+  const tests = [];
+  const test = (name, run) => tests.push({ name, run });
+
+  function check(condition, detail) {
+    if (!condition) {
+      throw new Error(detail);
+    }
+  }
+
+  function tone(hz, options) {
+    const { rate = RATE, seconds = 1.5, harmonics = 4 } = options || {};
+    return Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => {
+      let value = 0;
+      for (let h = 1; h <= harmonics && h * hz < rate / 2; h += 1) {
+        value += Math.sin((2 * Math.PI * hz * h * i) / rate) / h;
+      }
+      return value * 0.25;
+    });
+  }
+
+  function vector(size, base, seed) {
+    return Array.from({ length: size }, (_, i) => base + Math.sin(i * 7 + seed) * 0.05);
+  }
+
+  function cry(id, label, base, extra) {
+    return Object.assign({ id, label, verified: true, features: vector(35, base, id.length + base) }, extra);
+  }
+
+  function backup(profiles, samples, settings) {
+    return { app: "CryPattern", data: { profiles, samples, models: [], settings: settings || [] } };
+  }
+
+  // Sound
+  for (const hz of [250, 330, 450, 600, 900, 1200, 1700]) {
+    test("pitch of a " + hz + " Hz cry-like tone is within 3%", () => {
+      const got = Audio.analyzePcmSignal(tone(hz), RATE, 0.5).diagnostics.f0MedianHz;
+      check(Math.abs(got - hz) / hz < 0.03, "got " + got);
+    });
+  }
+
+  for (const rate of [44100, 48000]) {
+    test("resampling from " + rate + " Hz keeps 1 kHz and removes 11 kHz", () => {
+      const level = (x) => Math.sqrt(x.slice(2000, -2000).reduce((s, v) => s + v * v, 0) / (x.length - 4000));
+      const keep = level(Audio.resampleMono(tone(1000, { rate, harmonics: 1 }), rate, RATE));
+      const fold = level(Audio.resampleMono(tone(11000, { rate, harmonics: 1 }), rate, RATE));
+      const expected = 0.25 / Math.SQRT2;
+      check(Math.abs(keep - expected) < 0.005, "1 kHz level " + keep);
+      check(fold < expected / 100, "11 kHz leaked at " + fold);
+    });
+  }
+
+  test("a silent clip has no usable features", () => {
+    const result = Audio.analyzePcmSignal(new Float32Array(RATE * 2), RATE, 0.5);
+    check(!result.isCryLikely && result.features.every((v) => v === 0), "silence was measured as sound");
+  });
+
+  // Matching
+  const config = { minSamplesPerLabel: 3, matchClarity: 0.25 };
+  const separated = [0, 1, 2].flatMap((i) => [cry("h" + i, "hungry", 1 + i / 50), cry("s" + i, "sleepy", 2 + i / 50)]);
+
+  test("a clear match is suggested", () => {
+    const result = Classifier.predictCry(vector(35, 1.01, 3), separated, {}, config);
+    check(result.suggestedLabel === "hungry", JSON.stringify(result));
+  });
+
+  test("a cry halfway between two reasons gets no suggestion", () => {
+    const result = Classifier.predictCry(vector(35, 1.52, 3), separated, {}, config);
+    check(result.status === "low_confidence", JSON.stringify(result));
+  });
+
+  test("too few saved cries gives no suggestion", () => {
+    const result = Classifier.predictCry(vector(35, 1, 3), separated.slice(0, 4), {}, config);
+    check(result.status === "cold_start", result.status);
+  });
+
+  test("self-check is perfect for well separated cries", () => {
+    const { selfCheck } = Classifier.buildProfileModel("b", separated, 3, null);
+    check(selfCheck.right === 6 && selfCheck.total === 6 && selfCheck.guess === 3, JSON.stringify(selfCheck));
+  });
+
+  test("self-check does not beat guessing when labels are unrelated to sound", () => {
+    // Every sound occurs once under each label, so sound carries no information.
+    const mixed = [1, 2, 3].flatMap((base) => [cry("h" + base, "hungry", base), cry("s" + base, "sleepy", base)]);
+    const { selfCheck } = Classifier.buildProfileModel("b", mixed, 3, null);
+    check(selfCheck.right <= selfCheck.guess, JSON.stringify(selfCheck));
+  });
+
+  // Face
+  const face = (mouthOpen, eyeOpen, browDown) => ({ mouthOpen, mouthWidth: 0.55, eyeOpen, browDown });
+  const film = (seconds, at) =>
+    Array.from({ length: Math.round(seconds / 0.08) }, (_, i) => ({ t: i * 0.08, m: at(i * 0.08) }));
+  const sound = (seconds, isLoud) => ({
+    stepSeconds: 0.05,
+    values: Array.from({ length: seconds * 20 }, (_, i) => (isLoud(i / 20) ? 0.3 : 0.002))
+  });
+
+  test("quiet lip movements before crying are counted", () => {
+    const frames = film(8, (t) => (t < 4 ? face(t % 1 > 0.3 && t % 1 < 0.7 ? 0.16 : 0.03, 0.5, 0) : face(0.22, 0.1, 0.5)));
+    const result = Face.summarize(frames, sound(8, (t) => t > 4.2));
+    check(result.lipMovesBeforeCry === 4, "counted " + result.lipMovesBeforeCry);
+    check(result.observations.some((o) => o.id === "strong_distress"), "distress face missed");
+  });
+
+  test("a pause for breath in hard crying is not called sleepy, yawning or hungry", () => {
+    const frames = film(8, (t) => face(t > 3 && t < 5.5 ? 0.4 : t % 1 < 0.5 ? 0.22 : 0.05, 0.07, 0.5));
+    const ids = Face.summarize(frames, sound(8, (t) => t < 3 || t > 5.5)).observations.map((o) => o.id);
+    check(ids.join() === "strong_distress", "said " + ids.join());
+  });
+
+  test("eyes closed in a quiet clip is reported as possible drowsiness", () => {
+    const ids = Face.summarize(film(4, () => face(0.03, 0.05, 0)), sound(4, () => false)).observations.map((o) => o.id);
+    check(ids.join() === "eyes_closing", "said " + ids.join());
+  });
+
+  test("a hidden face gives no reading", () => {
+    check(!Face.summarize(film(5, () => null), sound(5, () => true)).ok, "claimed to read a missing face");
+  });
+
+  // Backup
+  const profile = { id: "baby1", name: "Test", createdAt: "2026-01-01T00:00:00.000Z" };
+  const sample = (extra) =>
+    Object.assign({ id: "cry1", profileId: "baby1", label: "hungry", features: [1, 2], durationSeconds: 3 }, extra);
+
+  async function seed() {
+    await DB.wipeAllData();
+    await DB.saveProfile(profile);
+    await DB.saveSample(sample({ audioBlob: new Blob(["sound"]), audioMimeType: "audio/webm", featureVersion: 2 }));
+  }
+
+  for (const mode of ["merge", "replace"]) {
+    test(mode + " import keeps the recording of a cry already on this device", async () => {
+      await seed();
+      await DB.importBackup(JSON.parse(JSON.stringify(await DB.exportBackup())), mode);
+      const [saved] = await DB.listSamplesByProfile("baby1");
+      check(saved.audioBlob instanceof Blob && (await saved.audioBlob.text()) === "sound", "recording lost");
+      check(saved.featureVersion === 2, "feature version lost");
+    });
+  }
+
+  test("merging an old backup does not undo a later correction", async () => {
+    await seed();
+    const old = JSON.parse(JSON.stringify(await DB.exportBackup()));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await DB.updateSampleLabel("cry1", "gas");
+    await DB.importBackup(old, "merge");
+    check((await DB.listSamplesByProfile("baby1"))[0].label === "gas", "correction was undone");
+  });
+
+  test("damaged backup entries are skipped or repaired", async () => {
+    await DB.wipeAllData();
+    const stats = await DB.importBackup(
+      backup(
+        [profile, { id: 5, name: "bad" }, null],
+        [sample({ durationSeconds: "3", face: { features: "x" }, context: null }), sample({ id: "c2", features: ["x"] }), null],
+        [{ key: "crySensitivity", value: "high" }]
+      ),
+      "replace"
+    );
+    const [saved] = await DB.listSamplesByProfile("baby1");
+    check(stats.profileCount === 1 && stats.sampleCount === 1 && stats.skippedCount === 2, JSON.stringify(stats));
+    check(saved.durationSeconds === 0 && saved.face === null && saved.featureVersion === 1, JSON.stringify(saved));
+    check((await DB.getSettings()).crySensitivity === 0.5, "bad setting accepted");
+  });
+
+  // Language
+  test("Roman Urdu text is used and values are filled in", () => {
+    I18n.setLanguage("ur");
+    const text = I18n.t("{n} days old", { n: 5 });
+    I18n.setLanguage("en");
+    check(text === "5 din" && I18n.t("{n} days old", { n: 5 }) === "5 days old", text);
+  });
+
+  let failed = 0;
+  for (const { name, run } of tests) {
+    const item = document.createElement("li");
+    try {
+      await run();
+      item.textContent = "PASS  " + name;
+    } catch (err) {
+      failed += 1;
+      item.textContent = "FAIL  " + name + ": " + err.message;
+      item.style.color = "#b00020";
+    }
+    document.getElementById("results").appendChild(item);
+  }
+  (await DB.openDatabase()).close();
+  indexedDB.deleteDatabase(DB.DB_NAME);
+  document.getElementById("summary").textContent =
+    tests.length - failed + " of " + tests.length + " tests passed";
+})();

@@ -5,8 +5,13 @@ CryPattern is a zero-server, offline-capable Progressive Web App (PWA) that lear
 ## Files (Flat Structure for Easy GitHub Upload)
 All files sit directly in the root directory so you can upload them to GitHub Pages in one step (no `npm install`, no build tools required):
 - `index.html`, `styles.css`, `app.js` — App interface and workflows
+- `i18n.js` — English and Roman Urdu texts (switch in **Settings → Language**)
+- `tests/` — Open `tests/index.html` in a browser to run the checks; it uses its own database
 - `db.js` — IndexedDB schema `crypattern_db` v1 (`profiles`, `samples`, `models`, `settings`)
 - `audio-features.js` — Local Web Audio DSP Stage 1 cry gate + 35-feature MFCC/pitch/prosody extractor
+- `cry-detector.js` — "Is this a baby crying?" using YAMNet (on device)
+- `face-reader.js` — Optional camera/video reading of lips, eyes and brows (on device)
+- `vendor/` — Third-party engines, about 25 MB; see `THIRD_PARTY_NOTICES.md`. **Upload this folder too.**
 - `classifier.js` — Per-baby distance-weighted k-NN + centroid matching + care context fusion
 - `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png` — Offline PWA shell and installable icons
 - `.nojekyll` — Ensures GitHub Pages serves static files directly
@@ -20,15 +25,23 @@ All files sit directly in the root directory so you can upload them to GitHub Pa
 6. Tap browser menu → **Install app / Add to Home screen**. After the first load, it runs offline.
 
 ## How It Works
-- **Stage 1 (Cry Activity Gate):** Local offline acoustic gate checking newborn cry band energy (300–3200 Hz), harmonic periodicity, and voiced duration.
+- **Stage 1 (Is it a baby's cry?):** YAMNet, on the device. A simple pitch-based gate takes over if it cannot load.
 - **Stage 2 (Acoustic Fingerprint):** Extracts 13 MFCC means, 13 MFCC standard deviations, median/std pitch (F0), voiced ratio, spectral centroid/bandwidth/rolloff/flatness, ZCR, and energy modulation.
 - **Multi-Infant Isolation:** Every baby gets a unique `profileId`. Logs, centroids, and feedback accuracy stay completely isolated per baby.
-- **Cold-Start Safety:** Refuses to guess until at least `N` verified cries exist in at least 2 categories (default: 3 cries each) and top confidence clears your threshold.
+- **Cold-Start Safety:** Refuses to guess until at least `N` verified cries exist in at least 2 categories (default: 3 cries each) and the match is clear enough.
+- **Honest Self-Check:** Tests the match on the baby's own saved cries and says so when it is no better than guessing.
 - **Context Fusion:** Gently combines acoustic matching with hours since last feed, wake window, wet diaper, and burping status.
 - **Backups:** Export portable JSON backups from **Settings** (raw audio blobs are excluded to keep backups small).
 
+## Face Reading
+- Turn on **Read the face too** before recording, or upload a video.
+- It reports signs (quiet lip movements, yawn-like opening, strong distress face). Babies do not form words, and no face sign proves why a baby is crying.
+- Camera frames are measured and discarded. Only numbers are saved.
+- The first use downloads the engines from this same site; after that they work offline.
+- The face model was made mainly for adults. Tilted, covered or newborn faces may not be found.
+- Keep MediaPipe at 0.10.35: versions 1.x send usage metrics to Google.
+
 ## Planned Phase 2 Upgrade
-- Optional MediaPipe YAMNet TFLite model integration for stronger background noise rejection (TV/traffic/adult speech).
 - Optional TensorFlow.js dense classifier once a baby accumulates 50+ verified cries.
 
 *Note: CryPattern is an observational parenting helper, not a medical device.*

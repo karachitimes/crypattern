@@ -1,9 +1,12 @@
 (function () {
   "use strict";
 
+  const { t, setLanguage, collectStaticTexts } = window.CryPatternI18n;
   const DB = window.CryPatternDB;
   const AudioEngine = window.CryPatternAudio;
   const Classifier = window.CryPatternClassifier;
+  const FaceReader = window.CryPatternFace;
+  const CryDetector = window.CryPatternDetector;
 
   const state = {
     settings: Object.assign({}, DB.DEFAULT_SETTINGS),
@@ -23,6 +26,9 @@
     pendingAudioSource: "mic",
     pendingAnalysis: null,
     pendingPrediction: null,
+    pendingFace: null,
+    faceSession: null,
+    isStarting: false,
     previewObjectUrl: null,
     historyObjectUrls: [],
     pendingImportPayload: null,
@@ -68,10 +74,10 @@
   function updateConnectionStatus() {
     const pill = el("connection-status");
     if (navigator.onLine) {
-      pill.textContent = "Ready • Local Only";
+      pill.textContent = t("Ready • Local Only");
       pill.classList.remove("offline");
     } else {
-      pill.textContent = "Offline Mode Active";
+      pill.textContent = t("Offline Mode Active");
       pill.classList.add("offline");
     }
   }
@@ -84,26 +90,22 @@
   }
 
   function formatRelativeAge(birthDateStr) {
-    if (!birthDateStr) {
-      return "Age not set";
-    }
-    const birth = new Date(birthDateStr + "T00:00:00");
+    const birth = birthDateStr ? new Date(birthDateStr + "T00:00:00") : new Date(NaN);
     if (Number.isNaN(birth.getTime())) {
-      return "Age not set";
+      return t("Age not set");
     }
     const diffDays = Math.floor((Date.now() - birth.getTime()) / (1000 * 60 * 60 * 24));
     if (diffDays < 0) {
-      return "Expected soon";
+      return t("Expected soon");
     }
     if (diffDays < 14) {
-      return diffDays + (diffDays === 1 ? " day old" : " days old");
+      return t("{n} days old", { n: diffDays });
     }
     const weeks = Math.floor(diffDays / 7);
     if (weeks < 12) {
-      return weeks + " weeks old";
+      return t("{n} weeks old", { n: weeks });
     }
-    const months = Math.floor(diffDays / 30.4);
-    return months + (months === 1 ? " month old" : " months old");
+    return t("{n} months old", { n: Math.floor(diffDays / 30.4) });
   }
 
   function formatDateTime(iso) {
@@ -255,6 +257,61 @@
     };
   }
 
+  function clearContextInputs() {
+    el("ctx-feed").value = "";
+    el("ctx-sleep").value = "";
+    el("ctx-diaper").value = "unknown";
+    el("ctx-burp").value = "unknown";
+    el("ctx-notes").value = "";
+  }
+
+  // Asks the browser not to evict the baby's records when the phone runs low on space.
+  async function protectStorage() {
+    if (!navigator.storage || !navigator.storage.persist) {
+      return;
+    }
+    if (!(await navigator.storage.persisted()) && state.profiles.length) {
+      await navigator.storage.persist();
+    }
+    await renderStorageStatus();
+  }
+
+  async function renderStorageStatus() {
+    const isSafe = Boolean(
+      navigator.storage && navigator.storage.persisted && (await navigator.storage.persisted())
+    );
+    el("storage-status").textContent = isSafe
+      ? t("Storage: protected. The browser will not clear this data by itself.")
+      : t("Storage: not protected yet. The browser may clear this data if the phone runs low on space, so keep backups. Installing the app helps.");
+  }
+
+  function hasCurrentFeatures(sample) {
+    return sample.featureVersion === AudioEngine.FEATURE_VERSION;
+  }
+
+  // Cries saved by an older version were measured differently. Re-measure those whose recording was kept.
+  async function upgradeOldSamples(samples) {
+    for (const sample of samples) {
+      if (hasCurrentFeatures(sample) || !(sample.audioBlob instanceof Blob)) {
+        continue;
+      }
+      try {
+        const analysis = await AudioEngine.analyzeAudioBlob(sample.audioBlob, state.settings.crySensitivity);
+        if (hasUsableSound(analysis)) {
+          await DB.updateSampleFeatures(sample.id, analysis.features, AudioEngine.FEATURE_VERSION);
+          sample.features = analysis.features;
+          sample.featureVersion = AudioEngine.FEATURE_VERSION;
+        }
+      } catch (err) {
+        console.warn("Could not re-measure an older recording", err);
+      }
+    }
+  }
+
+  function getTrainingSamples() {
+    return state.samples.filter((s) => s.verified && s.label && hasCurrentFeatures(s));
+  }
+
   function getActiveProfile() {
     return state.profiles.find((p) => p.id === state.settings.activeProfileId) || null;
   }
@@ -267,10 +324,11 @@
       return;
     }
     state.samples = await DB.listSamplesByProfile(active.id);
+    await upgradeOldSamples(state.samples);
     const existingModel = await DB.getModel(active.id);
     const rebuilt = Classifier.buildProfileModel(
       active.id,
-      state.samples,
+      getTrainingSamples(),
       state.settings.minSamplesPerLabel,
       existingModel
     );
@@ -280,6 +338,8 @@
   async function reloadAllState() {
     state.settings = await DB.getSettings();
     applyTheme(state.settings.theme);
+    setLanguage(state.settings.language);
+    updateConnectionStatus();
 
     state.profiles = await DB.listProfiles();
     if (state.profiles.length > 0) {
@@ -303,7 +363,7 @@
     if (!state.profiles.length) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No baby yet";
+      opt.textContent = t("No baby yet");
       select.appendChild(opt);
       select.disabled = true;
       return;
@@ -327,6 +387,11 @@
     el("analyze-workspace").hidden = !hasProfile;
   }
 
+  function isNoBetterThanGuessing() {
+    const check = state.model && state.model.selfCheck;
+    return Boolean(check) && check.right <= check.guess;
+  }
+
   function renderReadinessCard() {
     const textEl = el("readiness-summary-text");
     const barsEl = el("readiness-bars");
@@ -342,23 +407,39 @@
     const readyCount = state.model ? state.model.readyLabels.length : 0;
 
     if (state.model && state.model.isReady) {
-      textEl.textContent =
-        active.name +
-        " is ready for suggestions across " +
-        readyCount +
-        " learned categories (" +
-        state.model.totalVerified +
-        " verified cries saved).";
+      textEl.textContent = t("{name}: {count} cries saved, {labels} reasons learned. Suggestions are on.", {
+        name: active.name,
+        count: state.model.totalVerified,
+        labels: readyCount
+      });
     } else {
-      textEl.textContent =
-        "Cold-start learning mode for " +
-        active.name +
-        ": confirm at least " +
-        minPerLabel +
-        " cries in at least " +
-        Classifier.MIN_REQUIRED_LABELS +
-        " categories to unlock suggestions.";
+      textEl.textContent = t(
+        "Learning about {name}: save at least {min} cries in at least {labels} reasons to turn on suggestions.",
+        { name: active.name, min: minPerLabel, labels: Classifier.MIN_REQUIRED_LABELS }
+      );
     }
+
+    const check = state.model && state.model.selfCheck;
+    const checkEl = el("self-check-text");
+    checkEl.hidden = !check;
+    if (check) {
+      checkEl.textContent =
+        t(
+          "Self-check on saved cries: the match was right {right} of {total} times. Always answering the most common reason would be right {guess} times.",
+          check
+        ) +
+        (isNoBetterThanGuessing()
+          ? " " + t("So far this is no better than guessing. Do not rely on the suggestions.")
+          : "");
+    }
+
+    const oldCount = state.samples.filter((s) => s.verified && !hasCurrentFeatures(s)).length;
+    const oldEl = el("old-samples-text");
+    oldEl.hidden = oldCount === 0;
+    oldEl.textContent = t(
+      "{count} older cries stay in History but are not used for matching, because the way sound is measured has improved.",
+      { count: oldCount }
+    );
 
     for (const cat of Classifier.CRY_LABELS) {
       const count = counts[cat.id] || 0;
@@ -370,9 +451,12 @@
       const head = document.createElement("div");
       head.className = "score-bar-head";
       const nameSpan = document.createElement("span");
-      nameSpan.textContent = cat.name;
+      nameSpan.textContent = t(cat.name);
       const valSpan = document.createElement("span");
-      valSpan.textContent = count + " / " + minPerLabel + (count >= minPerLabel ? " ready" : "");
+      valSpan.textContent =
+        count >= minPerLabel
+          ? t("{count} / {min} ready", { count, min: minPerLabel })
+          : count + " / " + minPerLabel;
       head.appendChild(nameSpan);
       head.appendChild(valSpan);
 
@@ -389,6 +473,77 @@
     }
   }
 
+  // What was seen, and how far that can honestly be taken. No face sign proves a cause, so none is stated as one.
+  function describeFaceObservation(obs) {
+    if (obs.id === "lip_moves") {
+      return {
+        title: t(
+          obs.beforeCry > 0
+            ? "Lips opened and closed {count} times without sound ({before} before crying began)"
+            : "Lips opened and closed {count} times without sound",
+          { count: obs.count, before: obs.beforeCry }
+        ),
+        meaning:
+          t("Possible early hunger cue. Check when the last feed was.")
+      };
+    }
+    if (obs.id === "yawn") {
+      return {
+        title: t("Long, quiet, wide mouth opening (looks like a yawn)"),
+        meaning: t("May be tired. Babies also yawn at other times, such as before a feed.")
+      };
+    }
+    if (obs.id === "eyes_closing") {
+      return {
+        title: t("Eyes mostly closed while quiet"),
+        meaning: t("The baby may be drowsy.")
+      };
+    }
+    return {
+      title: t("Strong distress face: eyes squeezed, brows pulled down, mouth wide open"),
+      meaning:
+        t("The baby is very upset. This face appears with pain, but the same face appears with other distress, so it cannot tell you the cause. Check the baby and the urgent signs below.")
+    };
+  }
+
+  function renderFaceResult() {
+    const box = el("face-result");
+    const face = state.pendingFace;
+    box.hidden = !face;
+    if (!face) {
+      return;
+    }
+    const summaryEl = el("face-summary");
+    const listEl = el("face-observations");
+    listEl.innerHTML = "";
+
+    if (!face.ok) {
+      summaryEl.textContent = t(face.reason);
+      return;
+    }
+    summaryEl.textContent =
+      t("Face seen {seen}% of the time. Mouth open {open}%, eyes shut {shut}%.", {
+        seen: Math.round(face.coverage * 100),
+        open: Math.round(face.mouthOpenShare * 100),
+        shut: Math.round(face.eyesShutShare * 100)
+      });
+
+    const items = face.observations.length
+      ? face.observations.map(describeFaceObservation)
+      : [{ title: t("No clear face sign"), meaning: t("This does not mean nothing is wrong. A calm face does not rule out pain.") }];
+    for (const item of items) {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = item.title;
+      const meaning = document.createElement("div");
+      meaning.className = "muted";
+      meaning.textContent = item.meaning;
+      li.appendChild(strong);
+      li.appendChild(meaning);
+      listEl.appendChild(li);
+    }
+  }
+
   function renderAnalysisResult() {
     const card = el("analysis-result-card");
     if (!state.pendingAnalysis) {
@@ -397,6 +552,7 @@
     }
 
     card.hidden = false;
+    renderFaceResult();
     const analysis = state.pendingAnalysis;
     const prediction = state.pendingPrediction;
 
@@ -406,18 +562,14 @@
       analysis.diagnostics.f0MedianHz > 0 ? Math.round(analysis.diagnostics.f0MedianHz) + " Hz" : "—";
 
     const statusBanner = el("analysis-status-banner");
-    if (analysis.isCryLikely) {
-      statusBanner.className = "banner success";
-      statusBanner.textContent =
-        "Stage 1 Gate passed (" + analysis.detectorMode + "): " + analysis.reason;
-    } else {
-      statusBanner.className = "banner warm";
-      statusBanner.textContent =
-        "Stage 1 Gate flagged (" +
-        analysis.detectorMode +
-        "): " +
-        analysis.reason +
-        " You can still label it manually below if it really was your baby crying.";
+    statusBanner.className = analysis.isCryLikely ? "banner success" : "banner warm";
+    statusBanner.textContent = t(analysis.reason);
+    if (!analysis.isCryLikely) {
+      statusBanner.textContent +=
+        " " +
+        (hasUsableSound(analysis)
+          ? t("You can still label it manually below if it really was your baby crying.")
+          : t("Nothing to learn from this clip, so it cannot be saved."));
     }
 
     const predBox = el("prediction-box");
@@ -432,12 +584,17 @@
       if (prediction.status === "suggested") {
         suggestEl.hidden = false;
         suggestEl.className = "banner success";
-        suggestEl.textContent =
-          "Suggested match: " +
-          prediction.suggestedName +
-          " (" +
-          Math.round(prediction.confidence * 100) +
-          "% confidence). Tap to confirm or pick the true reason.";
+        const strength = prediction.clarity >= 0.6 ? "strong" : prediction.clarity >= 0.4 ? "medium" : "weak";
+        suggestEl.textContent = t(
+          "This cry sounds most like earlier \"{name}\" cries ({strength} match). A hint, not proof. Tap what really helped.",
+          { name: prediction.suggestedName, strength: t(strength) }
+        );
+        if (isNoBetterThanGuessing()) {
+          suggestEl.className = "banner warm";
+          suggestEl.textContent +=
+            " " + t("So far this is no better than guessing. Do not rely on the suggestions.");
+        }
+
       } else {
         suggestEl.hidden = false;
         suggestEl.className = "banner warm";
@@ -454,11 +611,7 @@
           const lbl = document.createElement("span");
           lbl.textContent = item.name;
           const pct = document.createElement("span");
-          pct.textContent =
-            Math.round(item.finalScore * 100) +
-            "% (sound " +
-            Math.round(item.acousticScore * 100) +
-            "%)";
+          pct.textContent = item === prediction.ranked[0] ? t("closest") : "";
           head.appendChild(lbl);
           head.appendChild(pct);
 
@@ -477,7 +630,9 @@
       }
 
       if (Array.isArray(prediction.contextNotes) && prediction.contextNotes.length > 0) {
-        ctxNotesEl.textContent = "Context used: " + prediction.contextNotes.join(" • ");
+        ctxNotesEl.textContent = t("Context used: {notes}", {
+          notes: prediction.contextNotes.join(" • ")
+        });
       }
     } else {
       predBox.hidden = true;
@@ -485,6 +640,7 @@
 
     const labelGrid = el("label-buttons-grid");
     labelGrid.innerHTML = "";
+    el("teach-section").hidden = !hasUsableSound(analysis);
     for (const cat of Classifier.CRY_LABELS) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -495,12 +651,12 @@
       title.className = "label-btn-title";
       title.textContent =
         prediction && prediction.suggestedLabel === cat.id
-          ? "Confirm: " + cat.name
-          : cat.name;
+          ? t("Confirm: {name}", { name: t(cat.name) })
+          : t(cat.name);
 
       const hint = document.createElement("span");
       hint.className = "label-btn-hint";
-      hint.textContent = cat.hint;
+      hint.textContent = t(cat.hint);
 
       btn.appendChild(title);
       btn.appendChild(hint);
@@ -516,13 +672,13 @@
 
     const allOpt = document.createElement("option");
     allOpt.value = "all";
-    allOpt.textContent = "All categories";
+    allOpt.textContent = t("All categories");
     filterEl.appendChild(allOpt);
 
     for (const cat of Classifier.CRY_LABELS) {
       const opt = document.createElement("option");
       opt.value = cat.id;
-      opt.textContent = cat.name;
+      opt.textContent = t(cat.name);
       if (cat.id === current) {
         opt.selected = true;
       }
@@ -552,7 +708,7 @@
     if (!getActiveProfile()) {
       const empty = document.createElement("div");
       empty.className = "card empty-state";
-      empty.textContent = "Add a baby profile first to record cry logs.";
+      empty.textContent = t("Add a baby profile first to record cry logs.");
       listEl.appendChild(empty);
       return;
     }
@@ -560,7 +716,7 @@
     if (!rows.length) {
       const empty = document.createElement("div");
       empty.className = "card empty-state";
-      empty.textContent = "No cry logs recorded yet for this baby.";
+      empty.textContent = t("No cry logs recorded yet for this baby.");
       listEl.appendChild(empty);
       return;
     }
@@ -588,13 +744,13 @@
       meta.style.marginTop = "4px";
       const parts = [
         formatDateTime(sample.createdAt),
-        sample.source === "upload" ? "Uploaded" : "Live mic",
+        t(sample.source === "upload" ? "Uploaded" : sample.source === "camera" ? "Live camera" : "Live mic"),
         sample.durationSeconds.toFixed(1) + "s"
       ];
       if (sample.feedbackOutcome === "confirmed") {
-        parts.push("Confirmed suggestion");
+        parts.push(t("Confirmed suggestion"));
       } else if (sample.feedbackOutcome === "corrected" && sample.suggestedLabel) {
-        parts.push("Corrected from " + Classifier.getLabelName(sample.suggestedLabel));
+        parts.push(t("Corrected from {name}", { name: Classifier.getLabelName(sample.suggestedLabel) }));
       }
       meta.textContent = parts.join(" • ");
       left.appendChild(meta);
@@ -602,7 +758,7 @@
       const deleteBtn = document.createElement("button");
       deleteBtn.type = "button";
       deleteBtn.className = "btn btn-danger btn-sm";
-      deleteBtn.textContent = "Delete";
+      deleteBtn.textContent = t("Delete");
       deleteBtn.addEventListener("click", () => handleDeleteSample(sample.id));
 
       head.appendChild(left);
@@ -611,13 +767,13 @@
 
       const ctxParts = [];
       if (sample.context && sample.context.hoursSinceFeed !== "" && sample.context.hoursSinceFeed != null) {
-        ctxParts.push("Feed: " + sample.context.hoursSinceFeed + "h ago");
+        ctxParts.push(t("Feed: {hours}h ago", { hours: sample.context.hoursSinceFeed }));
       }
       if (sample.context && sample.context.hoursSinceSleep !== "" && sample.context.hoursSinceSleep != null) {
-        ctxParts.push("Awake: " + sample.context.hoursSinceSleep + "h");
+        ctxParts.push(t("Awake: {hours}h", { hours: sample.context.hoursSinceSleep }));
       }
       if (sample.context && sample.context.diaperWet === "yes") {
-        ctxParts.push("Diaper wet");
+        ctxParts.push(t("Diaper wet"));
       }
       if (ctxParts.length > 0) {
         const ctxEl = document.createElement("div");
@@ -625,6 +781,17 @@
         ctxEl.style.marginTop = "5px";
         ctxEl.textContent = ctxParts.join(" • ");
         card.appendChild(ctxEl);
+      }
+
+      if (sample.face && Array.isArray(sample.face.observations) && sample.face.observations.length) {
+        const faceEl = document.createElement("div");
+        faceEl.className = "muted";
+        faceEl.style.marginTop = "5px";
+        faceEl.textContent =
+          t("Face: {signs}", {
+            signs: sample.face.observations.map((o) => describeFaceObservation(o).title).join(" • ")
+          });
+        card.appendChild(faceEl);
       }
 
       if (sample.notes) {
@@ -657,7 +824,7 @@
       for (const cat of Classifier.CRY_LABELS) {
         const opt = document.createElement("option");
         opt.value = cat.id;
-        opt.textContent = "Change to: " + cat.name;
+        opt.textContent = t("Change to: {name}", { name: t(cat.name) });
         if (cat.id === sample.label) {
           opt.selected = true;
         }
@@ -667,7 +834,7 @@
       const relabelBtn = document.createElement("button");
       relabelBtn.type = "button";
       relabelBtn.className = "btn btn-secondary btn-sm";
-      relabelBtn.textContent = "Update";
+      relabelBtn.textContent = t("Update");
       relabelBtn.addEventListener("click", () => handleRelabelSample(sample.id, relabelSelect.value));
 
       relabelRow.appendChild(relabelSelect);
@@ -688,7 +855,7 @@
       listEl.innerHTML = "";
       const empty = document.createElement("div");
       empty.className = "card empty-state";
-      empty.textContent = "No baby profiles yet. Tap '+ Add Baby' to create one.";
+      empty.textContent = t("No baby profiles yet. Tap '+ Add Baby' to create one.");
       listEl.appendChild(empty);
       return;
     }
@@ -720,12 +887,12 @@
       const info = document.createElement("div");
       const title = document.createElement("strong");
       title.style.fontSize = "1rem";
-      title.textContent = profile.name + (isActive ? " (Active)" : "");
+      title.textContent = isActive ? t("{name} (Active)", { name: profile.name }) : profile.name;
       info.appendChild(title);
 
       const meta = document.createElement("div");
       meta.className = "muted";
-      const metaParts = [formatRelativeAge(profile.birthDate), entry.sampleCount + " cries logged"];
+      const metaParts = [formatRelativeAge(profile.birthDate), t("{count} cries logged", { count: entry.sampleCount })];
       if (profile.note) {
         metaParts.push(profile.note);
       }
@@ -740,7 +907,7 @@
         const useBtn = document.createElement("button");
         useBtn.type = "button";
         useBtn.className = "btn btn-primary btn-sm";
-        useBtn.textContent = "Switch";
+        useBtn.textContent = t("Switch");
         useBtn.addEventListener("click", () => handleSwitchProfile(profile.id));
         btnGroup.appendChild(useBtn);
       }
@@ -748,14 +915,14 @@
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "btn btn-secondary btn-sm";
-      editBtn.textContent = "Edit";
+      editBtn.textContent = t("Edit");
       editBtn.addEventListener("click", () => openProfileModal(profile));
       btnGroup.appendChild(editBtn);
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-danger btn-sm";
-      delBtn.textContent = "Delete";
+      delBtn.textContent = t("Delete");
       delBtn.addEventListener("click", () => handleDeleteProfile(profile));
       btnGroup.appendChild(delBtn);
 
@@ -775,10 +942,11 @@
     el("setting-min-samples").value = String(minSamples);
     el("val-min-samples").textContent = String(minSamples);
 
-    const confPct = Math.round((state.settings.confidenceThreshold || 0.5) * 100);
+    const confPct = Math.round((state.settings.matchClarity || 0.25) * 100);
     el("setting-confidence").value = String(confPct);
     el("val-confidence").textContent = confPct + "%";
 
+    el("setting-language").value = state.settings.language;
     el("setting-save-audio").checked = Boolean(state.settings.saveAudioBlobs);
     el("setting-light-theme").checked = state.settings.theme === "light";
   }
@@ -792,6 +960,7 @@
     renderHistory();
     renderProfiles();
     renderSettings();
+    renderStorageStatus();
   }
 
   function switchTab(tabName) {
@@ -809,26 +978,54 @@
     }
   }
 
-  async function processAudioBlob(blob, source) {
+  // YAMNet knows a baby's cry from beeps, music and voices; the simple pitch gate does not.
+  // If it cannot load (first use while offline), the pitch gate's answer stands.
+  async function applyNeuralGate(analysis) {
+    const wave = analysis.mono16k;
+    delete analysis.mono16k;
+    if (!hasUsableSound(analysis)) {
+      return;
+    }
+    try {
+      el("record-state-text").textContent = t("Checking for a baby's cry (first time takes longer)…");
+      const result = await CryDetector.detect(wave, state.settings.crySensitivity);
+      analysis.isCryLikely = result.isCry;
+      analysis.cryScore = result.score;
+      analysis.reason = result.isCry
+        ? t("This sounds like a baby crying.")
+        : t("This does not sound like a baby crying.");
+    } catch (err) {
+      console.warn("YAMNet unavailable, using the pitch gate", err);
+    }
+  }
+
+  // Silent clips produce an all-zero fingerprint; matching or learning from it would be meaningless.
+  function hasUsableSound(analysis) {
+    return analysis.features.some((v) => v !== 0);
+  }
+
+  async function processAudioBlob(blob, source, faceFrames) {
     const active = getActiveProfile();
     if (!active) {
       openProfileModal(null);
       return;
     }
 
-    el("record-state-text").textContent = "Analyzing audio locally…";
+    el("record-state-text").textContent = t("Analyzing audio locally…");
     try {
       const analysis = await AudioEngine.analyzeAudioBlob(blob, state.settings.crySensitivity);
+      await applyNeuralGate(analysis);
+      const face = faceFrames ? FaceReader.summarize(faceFrames, analysis.envelope) : null;
       const context = collectContextInputs();
-      const verified = state.samples.filter((s) => s.verified && s.label);
-      const prediction = Classifier.predictCry(
+      // Without a detected cry there is nothing to match, so no reason is suggested.
+      const prediction = !analysis.isCryLikely ? null : Classifier.predictCry(
         analysis.features,
-        verified,
-        state.model,
+        getTrainingSamples(),
         context,
         {
           minSamplesPerLabel: state.settings.minSamplesPerLabel,
-          confidenceThreshold: state.settings.confidenceThreshold
+          matchClarity: state.settings.matchClarity,
+          faceFeatures: face && face.ok ? face.features : null
         }
       );
 
@@ -836,45 +1033,116 @@
       state.pendingAudioSource = source;
       state.pendingAnalysis = analysis;
       state.pendingPrediction = prediction;
+      state.pendingFace = face;
 
       setPreviewAudio(blob);
       renderAnalysisResult();
-      el("record-state-text").textContent = "Analysis complete — confirm or label below";
+      el("record-state-text").textContent = t("Analysis complete — confirm or label below");
       el("analysis-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      el("record-state-text").textContent = "Ready to listen";
+      el("record-state-text").textContent = t("Ready to listen");
       showBanner(
-        "Could not decode this audio clip (" +
-          (err && err.message ? err.message : "unsupported format") +
-          "). Try WAV, MP3, M4A, or live recording.",
+        t("Could not open this clip ({error}). Try WAV, MP3, M4A, or live recording.", {
+          error: describeError(err)
+        }),
         "danger"
       );
     }
   }
 
+  function setRecordingLock(locked) {
+    // Switching baby mid-recording would file this cry under the wrong child.
+    el("active-profile-select").disabled = locked || !state.profiles.length;
+    el("header-add-baby-btn").disabled = locked;
+    el("use-camera").disabled = locked;
+    el("camera-facing").disabled = locked;
+    el("media-file-input").disabled = locked;
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.disabled = locked;
+    });
+  }
+
+  function stopCamera() {
+    const frames = state.faceSession ? state.faceSession.stop() : null;
+    state.faceSession = null;
+    el("camera-video").srcObject = null;
+    el("camera-stage").hidden = true;
+    return frames;
+  }
+
+  async function startCamera(stream) {
+    const video = el("camera-video");
+    const overlay = el("camera-overlay");
+    video.srcObject = new MediaStream(stream.getVideoTracks());
+    el("camera-stage").hidden = false;
+    await video.play();
+    overlay.width = video.videoWidth || 640;
+    overlay.height = video.videoHeight || 480;
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    state.faceSession = await FaceReader.startLive(video, (landmarks) => {
+      FaceReader.drawLips(overlay, landmarks, accent);
+      el("camera-hint").textContent = landmarks
+        ? t("Face found: reading lips, eyes and brows")
+        : t("Looking for the baby's face…");
+    });
+  }
+
   async function handleStartRecording() {
+    if (state.isStarting) {
+      return;
+    }
+    state.isStarting = true;
+    try {
+      await startRecording();
+    } finally {
+      state.isStarting = false;
+    }
+  }
+
+  async function startRecording() {
     clearBanner();
+
     if (!getActiveProfile()) {
       openProfileModal(null);
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showBanner(
-        "Microphone access requires HTTPS (like GitHub Pages) or localhost. You can also upload an audio file.",
+        t("Microphone access requires HTTPS (like GitHub Pages) or localhost. You can also upload an audio file."),
         "danger"
       );
       return;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const useCamera = el("use-camera").checked;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        // Phone-call clean-up is tuned for speech and would reshape or remove parts of the cry.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: useCamera
+          ? { facingMode: { ideal: el("camera-facing").value }, width: { ideal: 640 }, height: { ideal: 480 } }
+          : false
+      });
       state.mediaStream = stream;
       state.audioChunks = [];
+      setRecordingLock(true);
+
+      if (useCamera) {
+        el("record-state-text").textContent = t("Loading face reader (first time takes longer)…");
+        try {
+          await startCamera(stream);
+        } catch (err) {
+          stopCamera();
+          showBanner(t("Face reading could not start, so only sound is being recorded."), "warm");
+        }
+      }
+      // The recorder only ever receives sound: camera frames are measured and dropped, never stored.
+      const audioStream = new MediaStream(stream.getAudioTracks());
 
       const mimeType = getSupportedRecorderMimeType();
       const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+        ? new MediaRecorder(audioStream, { mimeType })
+        : new MediaRecorder(audioStream);
 
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
@@ -883,6 +1151,8 @@
       };
 
       recorder.onstop = async () => {
+        const faceFrames = stopCamera();
+        setRecordingLock(false);
         stopVisualizer();
         stopMediaStream();
         if (state.recordTimerId) {
@@ -897,15 +1167,18 @@
         const recordedBlob = new Blob(state.audioChunks, { type: blobType });
         state.audioChunks = [];
         if (recordedBlob.size === 0) {
-          el("record-state-text").textContent = "No audio captured";
+          el("record-state-text").textContent = t("No audio captured");
           return;
         }
-        await processAudioBlob(recordedBlob, "mic");
+        await processAudioBlob(recordedBlob, faceFrames ? "camera" : "mic", faceFrames);
       };
 
       state.mediaRecorder = recorder;
       state.recordStartMs = Date.now();
       recorder.start();
+      if (state.faceSession) {
+        state.faceSession.markStart();
+      }
       startVisualizer(stream);
 
       el("record-btn").hidden = true;
@@ -915,7 +1188,7 @@
       const dot = document.createElement("span");
       dot.className = "record-dot";
       stateText.appendChild(dot);
-      stateText.appendChild(document.createTextNode("Recording baby cry…"));
+      stateText.appendChild(document.createTextNode(t("Recording baby cry…")));
 
       state.recordTimerId = setInterval(() => {
         const elapsed = (Date.now() - state.recordStartMs) / 1000;
@@ -925,12 +1198,15 @@
         }
       }, 250);
     } catch (err) {
+      stopCamera();
+      setRecordingLock(false);
       stopVisualizer();
       stopMediaStream();
+      el("record-state-text").textContent = t("Ready to listen");
       showBanner(
-        "Microphone permission was denied or unavailable (" +
-          (err && err.message ? err.message : "check browser permissions") +
-          ").",
+        t("Microphone or camera permission was denied or unavailable ({error}).", {
+          error: describeError(err)
+        }),
         "danger"
       );
     }
@@ -951,7 +1227,24 @@
     }
     input.value = "";
     el("record-timer").textContent = "FILE";
-    await processAudioBlob(file, "upload");
+    let faceFrames = null;
+    if (file.type.startsWith("video/")) {
+      setRecordingLock(true);
+      el("record-btn").disabled = true;
+      try {
+        el("record-state-text").textContent = t("Loading face reader (first time takes longer)…");
+        faceFrames = await FaceReader.readVideoFile(file, (done) => {
+          el("record-state-text").textContent = t("Reading face… {pct}%", { pct: Math.round(done * 100) });
+        });
+      } catch (err) {
+        showBanner(t("Could not read the face in this video: {error}", { error: describeError(err) }), "warm");
+      } finally {
+        setRecordingLock(false);
+        el("record-btn").disabled = false;
+      }
+    }
+    await processAudioBlob(file, "upload", faceFrames);
+
   }
 
   async function handleSaveLabeledSample(selectedLabel) {
@@ -973,12 +1266,14 @@
         source: state.pendingAudioSource,
         label: selectedLabel,
         suggestedLabel: prediction ? prediction.suggestedLabel : null,
-        confidence: prediction ? prediction.confidence : null,
+        clarity: prediction ? prediction.clarity : null,
         feedbackOutcome,
         cryScore: state.pendingAnalysis.cryScore,
         durationSeconds: state.pendingAnalysis.durationSeconds,
         voicedSeconds: state.pendingAnalysis.voicedSeconds,
         features: state.pendingAnalysis.features,
+        featureVersion: AudioEngine.FEATURE_VERSION,
+        face: state.pendingFace && state.pendingFace.ok ? state.pendingFace : null,
         context: collectContextInputs(),
         notes: el("ctx-notes").value,
         audioBlob: state.settings.saveAudioBlobs ? state.pendingAudioBlob : null,
@@ -990,39 +1285,47 @@
 
       state.pendingAnalysis = null;
       state.pendingPrediction = null;
+      state.pendingFace = null;
       state.pendingAudioBlob = null;
       clearPreviewAudio();
-      el("ctx-notes").value = "";
-      el("record-state-text").textContent = "Saved locally — ready for next cry";
+      clearContextInputs();
+      el("record-state-text").textContent = t("Saved locally — ready for next cry");
       el("record-timer").textContent = "00:00";
 
       await refreshProfileData();
       renderAll();
-      showToast("Learned as " + Classifier.getLabelName(selectedLabel) + " for " + active.name);
+      showToast(t("Learned as {label} for {name}", {
+          label: Classifier.getLabelName(selectedLabel),
+          name: active.name
+        }));
     } catch (err) {
-      showBanner("Failed to save cry sample: " + (err.message || "unknown error"), "danger");
+      showBanner(t("Failed to save cry sample: {error}", { error: describeError(err) }), "danger");
     }
   }
 
   async function handleDeleteSample(sampleId) {
-    if (!window.confirm("Delete this cry entry and retrain the active baby's model?")) {
+    if (!window.confirm(t("Delete this cry entry and retrain the active baby's model?"))) {
       return;
     }
     await DB.deleteSample(sampleId);
     await refreshProfileData();
     renderAll();
-    showToast("Sample deleted and model updated");
+    showToast(t("Sample deleted and model updated"));
   }
 
   async function handleRelabelSample(sampleId, newLabel) {
     await DB.updateSampleLabel(sampleId, newLabel);
     await refreshProfileData();
     renderAll();
-    showToast("Updated label to " + Classifier.getLabelName(newLabel));
+    showToast(t("Updated label to {name}", { name: Classifier.getLabelName(newLabel) }));
+  }
+
+  function describeError(err) {
+    return t((err && err.message) || "unknown error");
   }
 
   function openProfileModal(profile) {
-    el("profile-modal-title").textContent = profile ? "Edit Baby Profile" : "Add Baby Profile";
+    el("profile-modal-title").textContent = profile ? t("Edit Baby Profile") : t("Add Baby Profile");
     el("profile-edit-id").value = profile ? profile.id : "";
     el("profile-name-input").value = profile ? profile.name : "";
     el("profile-birth-input").value = profile ? profile.birthDate || "" : "";
@@ -1051,9 +1354,10 @@
       await DB.saveSetting("activeProfileId", saved.id);
       closeProfileModal();
       await reloadAllState();
-      showToast("Saved profile: " + saved.name);
+      showToast(t("Saved profile: {name}", { name: saved.name }));
+      await protectStorage();
     } catch (err) {
-      showBanner(err.message || "Could not save baby profile.", "danger");
+      showBanner(err.message || t("Could not save baby profile."), "danger");
     }
   }
 
@@ -1063,8 +1367,10 @@
     }
     state.pendingAnalysis = null;
     state.pendingPrediction = null;
+    state.pendingFace = null;
     state.pendingAudioBlob = null;
     clearPreviewAudio();
+    clearContextInputs();
 
     await DB.saveSetting("activeProfileId", profileId);
     state.settings.activeProfileId = profileId;
@@ -1072,22 +1378,22 @@
     renderAll();
     const active = getActiveProfile();
     if (active) {
-      showToast("Switched to " + active.name);
+      showToast(t("Switched to {name}", { name: active.name }));
     }
   }
 
   async function handleDeleteProfile(profile) {
     const confirmed = window.confirm(
-      "Delete profile '" +
-        profile.name +
-        "' and all learned cry samples for this baby? This cannot be undone."
+      t("Delete profile '{name}' and all learned cry samples for this baby? This cannot be undone.", {
+        name: profile.name
+      })
     );
     if (!confirmed) {
       return;
     }
     await DB.deleteProfile(profile.id);
     await reloadAllState();
-    showToast("Deleted profile: " + profile.name);
+    showToast(t("Deleted profile: {name}", { name: profile.name }));
   }
 
   async function handleExportBackup() {
@@ -1105,9 +1411,9 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("JSON backup exported (raw audio excluded)");
+      showToast(t("JSON backup exported (raw audio excluded)"));
     } catch (err) {
-      showBanner("Export failed: " + (err.message || "unknown error"), "danger");
+      showBanner(t("Export failed: {error}", { error: describeError(err) }), "danger");
     }
   }
 
@@ -1123,18 +1429,17 @@
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (!parsed || parsed.app !== "CryPattern" || !parsed.data || !Array.isArray(parsed.data.profiles) || !Array.isArray(parsed.data.samples)) {
-        throw new Error("Invalid backup format.");
+        throw new Error(t("Invalid backup format."));
       }
       state.pendingImportPayload = parsed;
       el("import-summary-text").textContent =
-        "Backup contains " +
-        parsed.data.profiles.length +
-        " baby profile(s) and " +
-        parsed.data.samples.length +
-        " cry sample(s). Choose whether to merge or replace current device data.";
+        t(
+          "Backup contains {profiles} baby profile(s) and {samples} cry sample(s). Backups hold no sound recordings: \"Replace all\" also deletes recordings of cries that are not in this file.",
+          { profiles: parsed.data.profiles.length, samples: parsed.data.samples.length }
+        );
       el("import-modal").classList.remove("hidden");
     } catch (err) {
-      showBanner("Could not read backup file: " + (err.message || "invalid JSON"), "danger");
+      showBanner(t("Could not read backup file: {error}", { error: describeError(err) }), "danger");
     }
   }
 
@@ -1148,32 +1453,38 @@
       el("import-modal").classList.add("hidden");
       await reloadAllState();
       showToast(
-        "Imported " + stats.profileCount + " profile(s) and " + stats.sampleCount + " sample(s)"
+        t(
+          stats.skippedCount
+            ? "Imported {profiles} profile(s) and {samples} cry sample(s). {skipped} damaged entries were skipped."
+            : "Imported {profiles} profile(s) and {samples} cry sample(s)",
+          { profiles: stats.profileCount, samples: stats.sampleCount, skipped: stats.skippedCount }
+        )
       );
     } catch (err) {
-      showBanner("Import failed: " + (err.message || "unknown error"), "danger");
+      showBanner(t("Import failed: {error}", { error: describeError(err) }), "danger");
     }
   }
 
   async function handleWipeAll() {
     const first = window.confirm(
-      "Permanently delete ALL baby profiles, cry logs, learned models, and settings from this device?"
+      t("Permanently delete ALL baby profiles, cry logs, learned models, and settings from this device?")
     );
     if (!first) {
       return;
     }
-    const phrase = window.prompt("Type DELETE to confirm wiping all CryPattern data:");
+    const phrase = window.prompt(t("Type DELETE to confirm wiping all CryPattern data:"));
     if (phrase !== "DELETE") {
-      showToast("Wipe cancelled");
+      showToast(t("Wipe cancelled"));
       return;
     }
     await DB.wipeAllData();
     state.pendingAnalysis = null;
     state.pendingPrediction = null;
+    state.pendingFace = null;
     state.pendingAudioBlob = null;
     clearPreviewAudio();
     await reloadAllState();
-    showToast("All local CryPattern data wiped");
+    showToast(t("All local CryPattern data wiped"));
   }
 
   function wireEvents() {
@@ -1193,7 +1504,10 @@
 
     el("record-btn").addEventListener("click", handleStartRecording);
     el("stop-record-btn").addEventListener("click", handleStopRecording);
-    el("audio-file-input").addEventListener("change", handleFileUpload);
+    el("media-file-input").addEventListener("change", handleFileUpload);
+    el("use-camera").addEventListener("change", (e) => {
+      el("camera-facing").hidden = !e.target.checked;
+    });
     el("history-filter").addEventListener("change", renderHistory);
 
     el("setting-sensitivity").addEventListener("input", async (e) => {
@@ -1203,7 +1517,7 @@
       try {
         await DB.saveSetting("crySensitivity", state.settings.crySensitivity);
       } catch (err) {
-        showToast("Could not save sensitivity setting");
+        showToast(t("Could not save sensitivity setting"));
       }
     });
 
@@ -1219,14 +1533,22 @@
     el("setting-confidence").addEventListener("input", async (e) => {
       const pct = Number(e.target.value);
       el("val-confidence").textContent = pct + "%";
-      state.settings.confidenceThreshold = pct / 100;
-      await DB.saveSetting("confidenceThreshold", state.settings.confidenceThreshold);
+      state.settings.matchClarity = pct / 100;
+      await DB.saveSetting("matchClarity", state.settings.matchClarity);
+    });
+
+    el("setting-language").addEventListener("change", async (e) => {
+      state.settings.language = e.target.value;
+      await DB.saveSetting("language", state.settings.language);
+      setLanguage(state.settings.language);
+      updateConnectionStatus();
+      renderAll();
     });
 
     el("setting-save-audio").addEventListener("change", async (e) => {
       state.settings.saveAudioBlobs = Boolean(e.target.checked);
       await DB.saveSetting("saveAudioBlobs", state.settings.saveAudioBlobs);
-      showToast(state.settings.saveAudioBlobs ? "Raw audio saving ON" : "Raw audio saving OFF");
+      showToast(state.settings.saveAudioBlobs ? t("Raw audio saving ON") : t("Raw audio saving OFF"));
     });
 
     el("setting-light-theme").addEventListener("change", async (e) => {
@@ -1264,6 +1586,7 @@
   }
 
   async function init() {
+    collectStaticTexts(document.body);
     updateConnectionStatus();
     clearIdleCanvas();
     wireEvents();
@@ -1271,9 +1594,10 @@
     try {
       await DB.openDatabase();
       await reloadAllState();
+      await protectStorage();
     } catch (err) {
       showBanner(
-        "Could not open local browser storage (IndexedDB). Please disable strict private browsing or update your browser.",
+        t("Could not open local browser storage (IndexedDB). Please disable strict private browsing or update your browser."),
         "danger"
       );
     }
