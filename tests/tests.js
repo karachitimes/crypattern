@@ -63,35 +63,92 @@
     check(!result.isCryLikely && result.features.every((v) => v === 0), "silence was measured as sound");
   });
 
-  // Matching
-  const config = { minSamplesPerLabel: 3, matchClarity: 0.25 };
+  // Is it a cry?
+  test("the cry limit follows real recordings: 10% by default, stricter or looser by setting", () => {
+    const limit = window.CryPatternDetector.getThreshold;
+    check(Math.abs(limit(0.5) - 0.1) < 1e-9, "default " + limit(0.5));
+    check(limit(0.05) > 0.4 && limit(0.95) < 0.03, limit(0.05) + " " + limit(0.95));
+  });
+
+  test("a quiet cry gets a second, louder look, and a clear one does not", () => {
+    const { findCry } = window.CryPatternDetector;
+    const seen = [];
+    const loudOnly = (wave) => {
+      const peak = wave.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      seen.push(peak);
+      return peak > 0.5 ? 0.6 : 0.02;
+    };
+    const quiet = tone(450).map((v) => v * 0.01);
+    check(findCry(loudOnly, quiet, 0.5).isCry && seen.length === 2, "quiet cry missed " + seen);
+    seen.length = 0;
+    check(findCry(loudOnly, tone(450).map((v) => v * 2), 0.5).isCry && seen.length === 1, "looked twice " + seen);
+    check(!findCry(() => 0.02, quiet, 0.5).isCry, "noise accepted");
+  });
+
+  // Reason
+  const config = { minSamplesPerLabel: 3, minProbability: 0.75 };
   const separated = [0, 1, 2].flatMap((i) => [cry("h" + i, "hungry", 1 + i / 50), cry("s" + i, "sleepy", 2 + i / 50)]);
+  const hungrySigns = Object.assign({ clues: ["hands_mouth"] }, config);
+  const overdue = { hoursSinceFeed: "3", diaperWet: "dry", burpedAfterFeed: "yes" };
+  const share = (result, label) => result.ranked.find((r) => r.label === label).probability;
 
-  test("a clear match is suggested", () => {
-    const result = Classifier.predictCry(vector(35, 1.01, 3), separated, {}, config);
-    check(result.suggestedLabel === "hungry", JSON.stringify(result));
+  test("every reason gets a percentage from the first cry, and they add up to 100%", () => {
+    const result = Classifier.predictCry(vector(35, 1, 3), [], {}, config);
+    const total = result.ranked.reduce((sum, r) => sum + r.probability, 0);
+    check(result.ranked.length === 6 && Math.abs(total - 1) < 1e-9, JSON.stringify(result));
+    check(result.status === "low_confidence" && result.suggestedLabel === null, "claimed to know with no facts");
   });
 
-  test("a cry halfway between two reasons gets no suggestion", () => {
+  test("three saved cries, an overdue feed and hands at the mouth pass 75% for hungry", () => {
+    const saved = [0, 1, 2].map((i) => cry("h" + i, "hungry", 1 + i / 50, { context: { hoursSinceFeed: "3" }, clues: [] }));
+    const result = Classifier.predictCry(vector(35, 1, 3), saved, overdue, hungrySigns);
+    check(result.suggestedLabel === "hungry" && result.probability >= 0.75, JSON.stringify(result));
+  });
+
+  test("the chosen limit decides when a suggestion is made", () => {
+    const ask = (minProbability) =>
+      Classifier.predictCry(vector(35, 1, 3), [], overdue, Object.assign({}, hungrySigns, { minProbability }));
+    const { probability } = ask(0.5);
+    check(ask(probability - 0.01).status === "suggested" && ask(probability + 0.01).status === "low_confidence", String(probability));
+  });
+
+  test("proven sound moves the percentage, unproven sound does not", () => {
+    const proven = Classifier.predictCry(vector(35, 1.01, 3), separated, {}, config);
+    check(share(proven, "hungry") > share(proven, "sleepy") * 2, JSON.stringify(proven));
+    const mixed = [1, 2, 3].flatMap((base) => [cry("h" + base, "hungry", base), cry("s" + base, "sleepy", base)]);
+    const unproven = Classifier.predictCry(vector(35, 1.01, 3), mixed, {}, config);
+    check(Math.abs(share(unproven, "hungry") - share(unproven, "sleepy")) < 1e-9, JSON.stringify(unproven));
+  });
+
+  test("a cry halfway between two reasons gets no push from sound", () => {
     const result = Classifier.predictCry(vector(35, 1.52, 3), separated, {}, config);
-    check(result.status === "low_confidence", JSON.stringify(result));
+    check(Math.abs(share(result, "hungry") - share(result, "sleepy")) < 1e-9, JSON.stringify(result));
   });
 
-  test("too few saved cries gives no suggestion", () => {
-    const result = Classifier.predictCry(vector(35, 1, 3), separated.slice(0, 4), {}, config);
-    check(result.status === "cold_start", result.status);
+  test("this baby's own record outweighs the general rule", () => {
+    // This baby puts its hands to its mouth when tired, not when hungry.
+    const record = Array.from({ length: 24 }, (_, i) =>
+      cry("r" + i, i % 2 ? "sleepy" : "hungry", 1, { clues: i % 2 ? ["hands_mouth"] : [], context: {} })
+    );
+    const result = Classifier.predictCry(vector(35, 1, 3), record, {}, hungrySigns);
+    check(share(result, "sleepy") > share(result, "hungry"), JSON.stringify(result));
+  });
+
+  test("popular sound tips do not change the percentages", () => {
+    const ask = (clues) => share(Classifier.predictCry(vector(35, 1, 3), [], {}, Object.assign({}, config, { clues })), "hungry");
+    check(ask(["neh"]) === ask([]), "a tip counted as proof");
   });
 
   test("self-check is perfect for well separated cries", () => {
     const { selfCheck } = Classifier.buildProfileModel("b", separated, 3, null);
-    check(selfCheck.right === 6 && selfCheck.total === 6 && selfCheck.guess === 3, JSON.stringify(selfCheck));
+    check(selfCheck.right === 6 && selfCheck.total === 6 && selfCheck.guess === 3 && selfCheck.proven, JSON.stringify(selfCheck));
   });
 
   test("self-check does not beat guessing when labels are unrelated to sound", () => {
     // Every sound occurs once under each label, so sound carries no information.
     const mixed = [1, 2, 3].flatMap((base) => [cry("h" + base, "hungry", base), cry("s" + base, "sleepy", base)]);
     const { selfCheck } = Classifier.buildProfileModel("b", mixed, 3, null);
-    check(selfCheck.right <= selfCheck.guess, JSON.stringify(selfCheck));
+    check(selfCheck.right <= selfCheck.guess && !selfCheck.proven, JSON.stringify(selfCheck));
   });
 
   // Face
@@ -161,6 +218,10 @@
     check(first(["turns_away"]) === "quiet" && first(["yawns"]) === "sleep", first(["turns_away"]) + first(["yawns"]));
     check(first(["hands_mouth"]) === "feed", first(["hands_mouth"]));
     check(first(["owh", "heh", "eh"]) === first([]), "a sound tip changed the suggestion");
+  });
+
+  test("the first step to try follows the suggested reason", () => {
+    check(Soothe.orderSteps([], {}, [], "sleepy")[0].step.id === "sleep", "advice ignored the suggestion");
   });
 
   test("the luck check matches a known Fisher example", () => {
@@ -280,6 +341,14 @@
   });
 
   // Language
+  test("every reason text has a Roman Urdu version", () => {
+    I18n.setLanguage("ur");
+    const { evidence } = Classifier.predictCry(vector(35, 1, 3), separated, overdue, hungrySigns);
+    const same = evidence.concat(Classifier.predictCry(vector(35, 1, 3), [], {}, config).evidence).filter((s) => / the | your /.test(s));
+    I18n.setLanguage("en");
+    check(evidence.length >= 4 && !same.length, JSON.stringify(evidence));
+  });
+
   test("Roman Urdu text is used and values are filled in", () => {
     I18n.setLanguage("ur");
     const text = I18n.t("{n} days old", { n: 5 });
