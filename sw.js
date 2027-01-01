@@ -1,4 +1,4 @@
-const SHELL_CACHE = "crypattern-shell-v2";
+const SHELL_CACHE = "crypattern-shell-v3";
 // The face engine (about 15 MB) and cry detector (about 10 MB) rarely change, so they have
 // their own cache and are downloaded only when first used. Bump this name if vendor/ changes.
 const VENDOR_CACHE = "crypattern-vendor-1";

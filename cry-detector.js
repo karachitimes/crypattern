@@ -45,14 +45,37 @@
     return modelPromise;
   }
 
-  // Score is the strongest "crying" probability in any one-second window of 16 kHz mono sound.
-  async function detect(wave16k, sensitivity) {
-    const { engine, model } = await load();
-    const result = model.run(wave16k.subarray(0, engine.SR * MAX_SECONDS));
-    const score = Math.max(...result.cry.map((pair) => Math.max(pair[0], pair[1])));
-    const threshold = 0.55 - 0.5 * Math.min(0.95, Math.max(0.05, sensitivity));
+  // Measured on 120 home recordings of real cries and 490 other sounds (donateacry, ESC-50): asking for 30%
+  // turned away 10% of the cries, and 41% once they were made very quiet. Asking for 10% turns away 5% and 24%,
+  // and lets through 4-5% of other sounds instead of 2%. The middle setting is therefore 10%.
+  function getThreshold(sensitivity) {
+    return 0.5 * Math.pow(0.04, Math.min(0.95, Math.max(0.05, sensitivity)));
+  }
+
+  function makeLouder(wave) {
+    let peak = 0;
+    for (const value of wave) {
+      peak = Math.max(peak, Math.abs(value));
+    }
+    return peak > 0 ? wave.map((value) => (value * 0.9) / peak) : wave;
+  }
+
+  // Far-away cries are sometimes recognised only when made louder, others only as recorded, so try both.
+  function findCry(getScore, wave, sensitivity) {
+    const threshold = getThreshold(sensitivity);
+    let score = getScore(wave);
+    if (score < threshold) {
+      score = Math.max(score, getScore(makeLouder(wave)));
+    }
     return { isCry: score >= threshold, score: Number(score.toFixed(3)), threshold };
   }
 
-  globalScope.CryPatternDetector = { load, detect };
+  // Score is the strongest "crying" probability in any one-second window of 16 kHz mono sound.
+  async function detect(wave16k, sensitivity) {
+    const { engine, model } = await load();
+    const getScore = (wave) => Math.max(...model.run(wave).cry.map((pair) => Math.max(pair[0], pair[1])));
+    return findCry(getScore, wave16k.subarray(0, engine.SR * MAX_SECONDS), sensitivity);
+  }
+
+  globalScope.CryPatternDetector = { load, detect, findCry, getThreshold };
 })(typeof window !== "undefined" ? window : globalThis);

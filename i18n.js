@@ -68,9 +68,6 @@
     "unknown error": "wajah maloom nahi",
 
     // Care context
-    "2. Optional Care Context": "2. Dekh-bhaal ki maloomat (zaroori nahi)",
-    "Combine sound matching with feeding, sleep, and diaper timing to sharpen suggestions once enough examples are learned.":
-      "Doodh, neend aur diaper ka waqt likhen. App in ko awaz ke saath mila kar dekhti hai.",
     "Hours since last feed": "Doodh piye kitne ghantay hue",
     "Hours awake since last sleep": "Kitne ghantay se jaag raha hai",
     "Diaper status": "Diaper ka haal",
@@ -100,27 +97,53 @@
     "Very little pitched infant cry sound detected (likely room noise, silence, or adult speech).": "Rone jaisi awaz bohat kam mili (shayad kamray ka shor, khamoshi ya baron ki baat-cheet).",
     "Energy falls mostly outside the newborn cry band (300–3200 Hz).": "Awaz zyada tar rone ki had (300–3200 Hz) se bahar hai.",
     "Cry confidence is below your sensitivity gate. Lower the gate or record closer.": "Rone ka nishan kamzor hai. Settings mein sensitivity barhayen ya qareeb se record karen.",
-    "You can still label it manually below if it really was your baby crying.": "Agar yeh waqai aap ka bacha tha to neeche khud wajah chun sakte hain.",
     "Nothing to learn from this clip, so it cannot be saved.": "Is clip se kuch seekha nahi ja sakta, is liye yeh save nahi hogi.",
-    "This cry sounds most like earlier \"{name}\" cries ({strength} match). A hint, not proof. Tap what really helped.":
-      "Yeh rona pehle ke \"{name}\" wale rone se sab se zyada milta hai ({strength} mel). Yeh ishara hai, saboot nahi. Jo cheez waqai kaam aayi woh chunen.",
-    "strong": "mazboot",
-    "medium": "darmiyana",
-    "weak": "halka",
-    "closest": "sab se qareeb",
-    "Learning mode: record and confirm at least {min} cries in at least {labels} categories (e.g. Hungry & Sleepy) to unlock suggestions.":
-      "App abhi seekh rahi hai: kam az kam {labels} wajahon mein {min} {min} rone save karen, phir ishare milenge.",
-    "No clear match with earlier cries. Rather than guessing, please pick the real reason below to teach the app.":
-      "Pehle ke rone se koi saaf mel nahi mila. App andaza nahi lagayegi; neeche asal wajah chun kar sikhayen.",
-    "Context used: {notes}": "In baton ka asar hua: {notes}",
-    "Feed overdue ({hours}h): nudged Hungry up": "Doodh ko {hours} ghantay hue: Bhook ka wazan barhaya",
-    "Recent feed without burp: nudged Gas / Burp up": "Doodh ke baad dakaar nahi li: Gas ka wazan barhaya",
-    "Recently fed ({hours}h ago): lowered Hungry weight": "{hours} ghantay pehle doodh piya: Bhook ka wazan kam kiya",
-    "Awake {hours}h: nudged Sleepy up": "{hours} ghantay se jaag raha hai: Neend ka wazan barhaya",
-    "Wet diaper noted: nudged Discomfort up": "Diaper geela: Be-arami ka wazan barhaya",
-    "Face compared with this baby's earlier faces": "Chehra isi bachay ke pehle ke chehron se milaya",
-        "Tap what actually soothed your baby. Only verified labels train this baby's model.": "Jis cheez se bacha chup hua woh dabayen. App sirf isi se seekhti hai.",
+    "Tap what actually soothed your baby. Only verified labels train this baby's model.": "Jis cheez se bacha chup hua woh dabayen. App sirf isi se seekhti hai.",
     "Confirm: {name}": "Haan, {name}",
+
+    // Percentages
+    "2. Feeding, Sleep and Diaper": "2. Doodh, neend aur diaper",
+    "These facts matter most for the percentages. Fill in what you know.":
+      "Percentage par sab se zyada asar in baton ka hota hai. Jo maloom ho woh likhen.",
+    "Yes, this was my baby crying": "Haan, yeh mera bacha ro raha tha",
+    "If it really was your baby, tap the button and the app will work out the reason.":
+      "Agar yeh waqai aap ka bacha tha to button dabayen, app wajah ka andaza lagayegi.",
+    "You confirmed that this was your baby crying.": "Aap ne bataya ke yeh aap ka bacha ro raha tha.",
+    "Most likely: {name}, about {pct}%.": "Sab se zyada imkaan: {name}, taqreeban {pct}%.",
+    "Check the urgent signs below now.": "Neeche khatray ki nishaniyan foran dekhen.",
+    "When the app was this sure before, it was right {right} of {total} times.":
+      "Pehle jab app ko itna yaqeen tha to {total} mein se {right} dafa sahi nikli.",
+    "Not sure yet. Closest: {name}, about {pct}% (a suggestion needs {min}%).":
+      "Abhi yaqeen nahi. Sab se qareeb: {name}, taqreeban {pct}% (mashware ke liye {min}% chahiye).",
+    "Fill in feeding, sleep and diaper above, and tap the signs you see below. The percentages update at once.":
+      "Upar doodh, neend aur diaper likhen, aur neeche jo nishani nazar aaye woh dabayen. Percentage foran badlegi.",
+    "Nothing is known about this cry yet, so every reason is equally likely.": "Is rone ke baray mein abhi kuch maloom nahi, is liye har wajah ka imkaan barabar hai.",
+    "Based on: {notes}.": "Buniyad: {notes}.",
+    "The sound itself does not point to a reason yet.": "Sirf awaz se abhi wajah ka pata nahi chalta.",
+    "An estimate, not a diagnosis.": "Yeh andaza hai, tashkhees nahi.",
+    "{count} earlier cries of this baby": "Is bachay ke pehle ke {count} rone",
+    "Last feed {hours}h ago": "Doodh {hours} ghantay pehle",
+    "Awake for {hours}h": "{hours} ghantay se jaag raha hai",
+    "Diaper is wet": "Diaper geela hai",
+    "Diaper is dry": "Diaper khushk hai",
+    "Has burped": "Dakaar le li",
+    "Has not burped": "Dakaar nahi li",
+    "Sounds like earlier \"{name}\" cries (right {right} of {total} times in the self-check)":
+      "Awaz pehle ke \"{name}\" wale rone jaisi (jaanch mein {total} mein se {right} dafa sahi)",
+    "{name}: {count} cries saved. The sound of {labels} reasons can be compared.":
+      "{name}: {count} rone save. {labels} wajahon ki awaz milayi ja sakti hai.",
+    "{name}: percentages already work and improve with every saved cry. To compare sounds too, save at least {min} cries each for {labels} reasons.":
+      "{name}: percentage abhi se chalti hai aur har save kiye rone se behtar hoti hai. Awaz bhi milane ke liye {labels} wajahon ke kam az kam {min} {min} rone save karen.",
+    "This is better than guessing, so sound counts in the percentages.":
+      "Yeh andazay se behtar hai, is liye awaz bhi percentage mein shamil hai.",
+    "This does not yet beat guessing, so sound is left out of the percentages.":
+      "Yeh abhi andazay se behtar nahi, is liye awaz percentage mein shamil nahi.",
+    "Suggest a reason only from this chance:": "Wajah sirf is imkaan se upar batayen:",
+    "Below this chance the app shows the percentages but does not pick a reason.":
+      "Is se kam ho to app percentage dikhati hai magar wajah nahi chunti.",
+    "Saved cries needed per reason before sounds are compared:": "Awaz milane se pehle har wajah ke kitne rone chahiye:",
+    "Percentages: this baby's record, care times and visible signs. Sound counts only after it beats guessing for this baby.":
+      "Percentage: bachay ka record, doodh/neend/diaper aur nazar aane wali nishaniyan. Awaz tab shamil hoti hai jab is bachay par andazay se behtar sabit ho.",
 
     // Face
     "What the Face Showed": "Chehre par kya nazar aaya",
@@ -275,12 +298,8 @@
 
     // Training
     "Training Progress for Active Baby": "Is bachay ke baray mein app ne kitna seekha",
-    "{name}: {count} cries saved, {labels} reasons learned. Suggestions are on.": "{name}: {count} rone save, {labels} wajahen seekhin. Ishare chalu hain.",
-    "Learning about {name}: save at least {min} cries in at least {labels} reasons to turn on suggestions.":
-      "{name} ke baray mein seekh rahe hain: kam az kam {labels} wajahon mein {min} {min} rone save karen, phir ishare chalu honge.",
     "Self-check on saved cries: the match was right {right} of {total} times. Always answering the most common reason would be right {guess} times.":
       "Save kiye hue rone par jaanch: mel {total} mein se {right} dafa sahi nikla. Har dafa sab se aam wajah kehne se {guess} dafa sahi hota.",
-    "So far this is no better than guessing. Do not rely on the suggestions.": "Abhi yeh andazay se behtar nahi. Isharon par bharosa na karen.",
     "{count} older cries stay in History but are not used for matching, because the way sound is measured has improved.":
       "{count} purane rone Record mein mojood hain magar milane mein istemal nahi hote, kyunke awaz naapne ka tareeqa behtar kiya gaya hai.",
     "{count} / {min} ready": "{count} / {min} tayyar",
@@ -334,9 +353,6 @@
     "Detection & Learning Settings": "Pehchan aur seekhne ki settings",
     "Cry gate sensitivity:": "Rona pakarne ki sensitivity:",
     "Higher sensitivity lets softer cries through; lower rejects more room noise.": "Zyada karen to halka rona bhi pakra jayega; kam karen to shor kam pakra jayega.",
-    "Minimum verified cries per label to unlock suggestions:": "Ishare ke liye har wajah ke kam az kam rone:",
-    "How clear a match must be:": "Mel kitna saaf hona chahiye:",
-    "Higher means fewer but clearer suggestions. This is not the chance of being right.": "Zyada karen to ishare kam magar saaf honge. Yeh sahi hone ka imkaan nahi hai.",
     "Save raw audio clips locally": "Asal awaz isi phone par save karen",
     "Off by default to keep phone storage tiny. Fingerprints are always saved.": "Jagah bachane ke liye band hai. Awaz ke number hamesha save hote hain.",
     "Light theme (daytime mode)": "Roshan rang (din ke liye)",
@@ -354,7 +370,6 @@
     "Stage 1: YAMNet baby-cry detector on this device, with a pitch-based gate as fallback.": "Pehla qadam: YAMNet isi phone par dekhta hai ke rona hai ya nahi.",
     "Stage 2: 35-feature acoustic fingerprint (13 MFCC means/stds, F0 pitch, spectral & rhythm metrics).": "Doosra qadam: awaz ke 35 number naapay jate hain.",
     "Face (optional): MediaPipe Face Landmarker, on this device. Camera pictures are measured and discarded, never saved.": "Chehra (marzi se): MediaPipe, isi phone par. Camera ki tasveer naap kar phenk di jati hai, save nahi hoti.",
-    "Model: Per-baby distance-weighted k-NN + centroid matching + care context fusion.": "Milana: naya rona isi bachay ke pehle ke rone se milaya jata hai.",
     "Note: CryPattern is an observational parenting aid — not a medical device.": "Note: yeh app walidain ki madad ke liye hai, ilaj ya tashkhees ke liye nahi.",
 
     // Messages and dialogs

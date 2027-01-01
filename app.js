@@ -397,11 +397,6 @@
     el("analyze-workspace").hidden = !hasProfile;
   }
 
-  function isNoBetterThanGuessing() {
-    const check = state.model && state.model.selfCheck;
-    return Boolean(check) && check.right <= check.guess;
-  }
-
   function renderReadinessCard() {
     const textEl = el("readiness-summary-text");
     const barsEl = el("readiness-bars");
@@ -417,14 +412,14 @@
     const readyCount = state.model ? state.model.readyLabels.length : 0;
 
     if (state.model && state.model.isReady) {
-      textEl.textContent = t("{name}: {count} cries saved, {labels} reasons learned. Suggestions are on.", {
+      textEl.textContent = t("{name}: {count} cries saved. The sound of {labels} reasons can be compared.", {
         name: active.name,
         count: state.model.totalVerified,
         labels: readyCount
       });
     } else {
       textEl.textContent = t(
-        "Learning about {name}: save at least {min} cries in at least {labels} reasons to turn on suggestions.",
+        "{name}: percentages already work and improve with every saved cry. To compare sounds too, save at least {min} cries each for {labels} reasons.",
         { name: active.name, min: minPerLabel, labels: Classifier.MIN_REQUIRED_LABELS }
       );
     }
@@ -438,9 +433,12 @@
           "Self-check on saved cries: the match was right {right} of {total} times. Always answering the most common reason would be right {guess} times.",
           check
         ) +
-        (isNoBetterThanGuessing()
-          ? " " + t("So far this is no better than guessing. Do not rely on the suggestions.")
-          : "");
+        " " +
+        t(
+          check.proven
+            ? "This is better than guessing, so sound counts in the percentages."
+            : "This does not yet beat guessing, so sound is left out of the percentages."
+        );
     }
 
     const oldCount = state.samples.filter((s) => s.verified && !hasCurrentFeatures(s)).length;
@@ -554,6 +552,46 @@
     }
   }
 
+  function toPercent(probability) {
+    return Math.round(probability * 100);
+  }
+
+  // Works out the chances again whenever the parent adds a fact, so the answer always uses all that is known.
+  function updatePrediction() {
+    const analysis = state.pendingAnalysis;
+    if (!analysis) {
+      return;
+    }
+    const face = state.pendingFace;
+    // Without a cry there is no reason to look for.
+    state.pendingPrediction = !analysis.isCryLikely
+      ? null
+      : Classifier.predictCry(analysis.features, state.samples, collectContextInputs(), {
+          soundSamples: getTrainingSamples(),
+          clues: state.soothe.clues,
+          minSamplesPerLabel: state.settings.minSamplesPerLabel,
+          minProbability: state.settings.minProbability,
+          faceFeatures: face && face.ok ? face.features : null
+        });
+  }
+
+  function refreshPrediction() {
+    updatePrediction();
+    renderAnalysisResult();
+  }
+
+  // The parent was there, so their word beats the detector's.
+  function handleConfirmCry() {
+    const analysis = state.pendingAnalysis;
+    if (!analysis) {
+      return;
+    }
+    analysis.isCryLikely = true;
+    analysis.reason = "You confirmed that this was your baby crying.";
+    analysis.pattern = Rhythm.measure(analysis.picture, analysis.envelope);
+    refreshPrediction();
+  }
+
   function renderAnalysisResult() {
     const card = el("analysis-result-card");
     if (!state.pendingAnalysis) {
@@ -578,9 +616,11 @@
       statusBanner.textContent +=
         " " +
         (hasUsableSound(analysis)
-          ? t("You can still label it manually below if it really was your baby crying.")
+          ? t("If it really was your baby, tap the button and the app will work out the reason.")
           : t("Nothing to learn from this clip, so it cannot be saved."));
     }
+
+    el("confirm-cry-btn").hidden = analysis.isCryLikely || !hasUsableSound(analysis);
 
     const predBox = el("prediction-box");
     const suggestEl = el("suggestion-highlight");
@@ -591,59 +631,67 @@
 
     if (prediction) {
       predBox.hidden = false;
+      suggestEl.hidden = false;
+      const top = prediction.ranked[0];
       if (prediction.status === "suggested") {
-        suggestEl.hidden = false;
         suggestEl.className = "banner success";
-        const strength = prediction.clarity >= 0.6 ? "strong" : prediction.clarity >= 0.4 ? "medium" : "weak";
-        suggestEl.textContent = t(
-          "This cry sounds most like earlier \"{name}\" cries ({strength} match). A hint, not proof. Tap what really helped.",
-          { name: prediction.suggestedName, strength: t(strength) }
-        );
-        if (isNoBetterThanGuessing()) {
-          suggestEl.className = "banner warm";
+        suggestEl.textContent = t("Most likely: {name}, about {pct}%.", { name: top.name, pct: toPercent(top.probability) });
+        if (top.label === "pain") {
+          suggestEl.className = "banner danger";
+          suggestEl.textContent += " " + t("Check the urgent signs below now.");
+        }
+        const record = Classifier.getTrackRecord(state.samples);
+        if (record.total >= 3) {
           suggestEl.textContent +=
-            " " + t("So far this is no better than guessing. Do not rely on the suggestions.");
+            " " + t("When the app was this sure before, it was right {right} of {total} times.", record);
         }
-
       } else {
-        suggestEl.hidden = false;
         suggestEl.className = "banner warm";
-        suggestEl.textContent = prediction.reason;
+        suggestEl.textContent =
+          (prediction.evidence.length
+            ? t("Not sure yet. Closest: {name}, about {pct}% (a suggestion needs {min}%).", {
+                name: top.name,
+                pct: toPercent(top.probability),
+                min: toPercent(prediction.minProbability)
+              })
+            : t("Nothing is known about this cry yet, so every reason is equally likely.")) +
+          " " +
+          t("Fill in feeding, sleep and diaper above, and tap the signs you see below. The percentages update at once.");
       }
 
-      if (Array.isArray(prediction.ranked) && prediction.ranked.length > 0) {
-        for (const item of prediction.ranked) {
-          const row = document.createElement("div");
-          row.className = "score-bar-row";
+      for (const item of prediction.ranked) {
+        const row = document.createElement("div");
+        row.className = "score-bar-row";
 
-          const head = document.createElement("div");
-          head.className = "score-bar-head";
-          const lbl = document.createElement("span");
-          lbl.textContent = item.name;
-          const pct = document.createElement("span");
-          pct.textContent = item === prediction.ranked[0] ? t("closest") : "";
-          head.appendChild(lbl);
-          head.appendChild(pct);
+        const head = document.createElement("div");
+        head.className = "score-bar-head";
+        const lbl = document.createElement("span");
+        lbl.textContent = item.name;
+        const pct = document.createElement("span");
+        pct.textContent = toPercent(item.probability) + "%";
+        head.appendChild(lbl);
+        head.appendChild(pct);
 
-          const track = document.createElement("div");
-          track.className = "score-track";
-          const fill = document.createElement("div");
-          fill.className =
-            prediction.suggestedLabel === item.label ? "score-fill" : "score-fill warm";
-          fill.style.width = Math.round(item.finalScore * 100) + "%";
-          track.appendChild(fill);
+        const track = document.createElement("div");
+        track.className = "score-track";
+        const fill = document.createElement("div");
+        fill.className =
+          prediction.suggestedLabel === item.label ? "score-fill" : "score-fill warm";
+        fill.style.width = toPercent(item.probability) + "%";
+        track.appendChild(fill);
 
-          row.appendChild(head);
-          row.appendChild(track);
-          breakdownEl.appendChild(row);
-        }
+        row.appendChild(head);
+        row.appendChild(track);
+        breakdownEl.appendChild(row);
       }
 
-      if (Array.isArray(prediction.contextNotes) && prediction.contextNotes.length > 0) {
-        ctxNotesEl.textContent = t("Context used: {notes}", {
-          notes: prediction.contextNotes.join(" • ")
-        });
-      }
+      ctxNotesEl.textContent = [
+        prediction.evidence.length ? t("Based on: {notes}.", { notes: prediction.evidence.join(" • ") }) : "",
+        prediction.usedSound ? "" : t("The sound itself does not point to a reason yet."),
+        t("An estimate, not a diagnosis.")
+      ]
+        .filter(Boolean)
+        .join(" ");
     } else {
       predBox.hidden = true;
     }
@@ -724,7 +772,7 @@
           if (kind === "sign") {
             state.soothe.timerEnd = null;
           }
-          renderSoothe();
+          refreshPrediction();
         });
         box.appendChild(button);
       }
@@ -828,7 +876,12 @@
       return;
     }
 
-    const next = Soothe.orderSteps(state.samples, collectContextInputs(), state.soothe.clues).find(
+    const next = Soothe.orderSteps(
+      state.samples,
+      collectContextInputs(),
+      state.soothe.clues,
+      state.pendingPrediction && state.pendingPrediction.suggestedLabel
+    ).find(
       (item) => !tried.includes(item.step.id)
     );
     if (!next) {
@@ -1214,7 +1267,7 @@
     el("setting-min-samples").value = String(minSamples);
     el("val-min-samples").textContent = String(minSamples);
 
-    const confPct = Math.round((state.settings.matchClarity || 0.25) * 100);
+    const confPct = Math.round((state.settings.minProbability || 0.75) * 100);
     el("setting-confidence").value = String(confPct);
     el("val-confidence").textContent = confPct + "%";
 
@@ -1289,26 +1342,13 @@
       const analysis = await AudioEngine.analyzeAudioBlob(blob, state.settings.crySensitivity);
       await applyNeuralGate(analysis);
       const face = faceFrames ? FaceReader.summarize(faceFrames, analysis.envelope) : null;
-      const context = collectContextInputs();
-      // Without a detected cry there is nothing to match, so no reason is suggested.
-      const prediction = !analysis.isCryLikely ? null : Classifier.predictCry(
-        analysis.features,
-        getTrainingSamples(),
-        context,
-        {
-          minSamplesPerLabel: state.settings.minSamplesPerLabel,
-          matchClarity: state.settings.matchClarity,
-          faceFeatures: face && face.ok ? face.features : null
-        }
-      );
-
       state.pendingAudioBlob = blob;
       state.pendingAudioSource = source;
       state.pendingAnalysis = analysis;
-      state.pendingPrediction = prediction;
       state.pendingFace = face;
       analysis.pattern = analysis.isCryLikely ? Rhythm.measure(analysis.picture, analysis.envelope) : null;
       state.soothe = { tried: [], settledBy: null, clues: [], timerEnd: null };
+      updatePrediction();
 
       setPreviewAudio(blob);
       renderAnalysisResult();
@@ -1550,7 +1590,7 @@
         source: state.pendingAudioSource,
         label: selectedLabel,
         suggestedLabel: prediction ? prediction.suggestedLabel : null,
-        clarity: prediction ? prediction.clarity : null,
+        probability: prediction ? prediction.probability : null,
         feedbackOutcome,
         cryScore: state.pendingAnalysis.cryScore,
         durationSeconds: state.pendingAnalysis.durationSeconds,
@@ -1779,8 +1819,10 @@
   function wireEvents() {
     setInterval(renderSootheTimer, 1000);
     for (const id of ["ctx-feed", "ctx-sleep", "ctx-diaper", "ctx-burp"]) {
-      el(id).addEventListener("change", renderSoothe);
+      // Not "change": that fires while a button is being pressed, and redrawing then would swallow the tap.
+      el(id).addEventListener("input", refreshPrediction);
     }
+    el("confirm-cry-btn").addEventListener("click", handleConfirmCry);
     window.addEventListener("online", updateConnectionStatus);
     window.addEventListener("offline", updateConnectionStatus);
 
@@ -1826,8 +1868,9 @@
     el("setting-confidence").addEventListener("input", async (e) => {
       const pct = Number(e.target.value);
       el("val-confidence").textContent = pct + "%";
-      state.settings.matchClarity = pct / 100;
-      await DB.saveSetting("matchClarity", state.settings.matchClarity);
+      state.settings.minProbability = pct / 100;
+      await DB.saveSetting("minProbability", state.settings.minProbability);
+      refreshPrediction();
     });
 
     el("setting-language").addEventListener("change", async (e) => {

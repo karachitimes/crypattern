@@ -53,7 +53,7 @@
   }
 
   // Most useful first: what the baby shows and the care times point to, then what worked before.
-  function orderSteps(samples, context, clueIds) {
+  function orderSteps(samples, context, clueIds, suggestedLabel) {
     const hours = (value) => (value === "" || value == null ? NaN : Number(value));
     const sinceFeed = hours(context.hoursSinceFeed);
     const awake = hours(context.hoursSinceSleep);
@@ -70,6 +70,9 @@
       if (clue && clue.kind === "sign") {
         careBoost[clue.step] += 5;
       }
+    }
+    for (const step of STEPS.filter((s) => s.label === suggestedLabel)) {
+      careBoost[step.id] += 6;
     }
     return summarize(samples)
       .steps.map((item, i) => Object.assign(item, { rank: careBoost[item.step.id] + item.worked / 2 - i / 100 }))

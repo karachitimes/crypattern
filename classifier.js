@@ -20,6 +20,9 @@
   const VARIANCE_FLOOR = 1e-4;
   const MIN_REQUIRED_LABELS = 2;
   const MIN_CONFIDENCE_MARGIN = 0.08;
+  const MIN_CLARITY = 0.25;
+  // Sound may move the percentages only if its hits would come from luck less than 1 time in 20.
+  const MAX_LUCK = 0.05;
   const KNN_WEIGHT = 0.6;
   const CENTROID_WEIGHT = 0.4;
   const MAX_K = 5;
@@ -166,63 +169,104 @@
       const top = labels.reduce((best, lbl) => (scores[lbl] > scores[best] ? lbl : best), labels[0]);
       right += top === sample.label ? 1 : 0;
     }
-    return { total: pool.length, right, guess: Math.max(...Object.values(countLabels(pool))) };
+    const total = pool.length;
+    const guess = Math.max(...Object.values(countLabels(pool)));
+    return { total, right, guess, proven: right > guess && chanceOfLuck(right, total, guess / total) < MAX_LUCK };
   }
 
-  function computeContextMultipliers(labels, context) {
-    const multipliers = {};
-    const appliedNotes = [];
-    for (const lbl of labels) {
-      multipliers[lbl] = 1.0;
+  // How often luck alone would be right at least `right` times.
+  function chanceOfLuck(right, total, luckRate) {
+    let term = Math.pow(1 - luckRate, total);
+    let below = 0;
+    for (let k = 0; k < right; k += 1) {
+      below += term;
+      term *= ((total - k) / (k + 1)) * (luckRate / (1 - luckRate));
     }
+    return Math.max(0, 1 - below);
+  }
 
-    if (!context || typeof context !== "object") {
-      return { multipliers, appliedNotes };
+  const hoursOrNaN = (value) => (value === "" || value == null ? NaN : Number(value));
+
+  function toBin(hours, low, high) {
+    return hours >= high ? "long" : hours < low ? "short" : hours >= low ? "middle" : null;
+  }
+
+  // Facts a parent can check. "usual" is how often each answer is expected for a reason. These are starting
+  // guesses based on common care advice, not study results; each baby's own records gradually replace them.
+  const CARE_FACTS = [
+    {
+      read: (c) => toBin(hoursOrNaN(c.hoursSinceFeed), 1, 2.5),
+      usual: { hungry: { short: 0.05, middle: 0.35, long: 0.6 }, gas: { short: 0.5, middle: 0.3, long: 0.2 } },
+      other: { short: 0.3, middle: 0.4, long: 0.3 },
+      note: (c) => t("Last feed {hours}h ago", { hours: c.hoursSinceFeed })
+    },
+    {
+      read: (c) => toBin(hoursOrNaN(c.hoursSinceSleep), 0.5, 1.5),
+      usual: { sleepy: { short: 0.05, middle: 0.25, long: 0.7 } },
+      other: { short: 0.3, middle: 0.4, long: 0.3 },
+      note: (c) => t("Awake for {hours}h", { hours: c.hoursSinceSleep })
+    },
+    {
+      read: (c) => (c.diaperWet === "yes" || c.diaperWet === "dry" ? c.diaperWet : null),
+      usual: { discomfort: { yes: 0.7, dry: 0.3 } },
+      other: { yes: 0.25, dry: 0.75 },
+      note: (c) => t(c.diaperWet === "yes" ? "Diaper is wet" : "Diaper is dry")
+    },
+    {
+      read: (c) => (c.burpedAfterFeed === "yes" || c.burpedAfterFeed === "no" ? c.burpedAfterFeed : null),
+      usual: { gas: { yes: 0.15, no: 0.85 } },
+      other: { yes: 0.6, no: 0.4 },
+      note: (c) => t(c.burpedAfterFeed === "yes" ? "Has burped" : "Has not burped")
     }
+  ];
+  // Only signs that were seen count: a sign nobody tapped may simply not have been noticed.
+  const SIGNS = {
+    hands_mouth: { usual: { hungry: 0.6 }, other: 0.15 },
+    turns_away: { usual: { soothing: 0.4, gas: 0.3, pain: 0.3 }, other: 0.12 },
+    yawns: { usual: { sleepy: 0.65 }, other: 0.12 }
+  };
+  // The starting guess counts as this many of the baby's own cries.
+  const GUESS_STRENGTH = 4;
+  // The facts overlap (a long gap since a feed and hands at the mouth), so never claim near-certainty.
+  const MAX_PROBABILITY = 0.95;
 
-    const hoursSinceFeed =
-      context.hoursSinceFeed !== "" && context.hoursSinceFeed !== null && context.hoursSinceFeed !== undefined
-        ? Number(context.hoursSinceFeed)
-        : NaN;
-    const hoursSinceSleep =
-      context.hoursSinceSleep !== "" && context.hoursSinceSleep !== null && context.hoursSinceSleep !== undefined
-        ? Number(context.hoursSinceSleep)
-        : NaN;
+  function learnRate(matching, asked, guess) {
+    return (matching + GUESS_STRENGTH * guess) / (asked + GUESS_STRENGTH);
+  }
 
-    if (Number.isFinite(hoursSinceFeed) && hoursSinceFeed >= 0) {
-      if (hoursSinceFeed >= 2.5) {
-        if (multipliers.hungry !== undefined) {
-          multipliers.hungry *= 1.38;
-          appliedNotes.push(t("Feed overdue ({hours}h): nudged Hungry up", { hours: hoursSinceFeed.toFixed(1) }));
-        }
-      } else if (hoursSinceFeed <= 0.75) {
-        if (multipliers.hungry !== undefined) {
-          multipliers.hungry *= 0.80;
-        }
-        if (context.burpedAfterFeed === "no" && multipliers.gas !== undefined) {
-          multipliers.gas *= 1.35;
-          appliedNotes.push(t("Recent feed without burp: nudged Gas / Burp up"));
-        } else {
-          appliedNotes.push(t("Recently fed ({hours}h ago): lowered Hungry weight", { hours: hoursSinceFeed.toFixed(1) }));
-        }
+  // Chance of each reason before listening: how often this baby had it, then the facts and signs of this cry.
+  function weighFacts(samples, context, clueIds) {
+    const weights = {};
+    const evidence = [];
+    const own = {};
+    for (const { id } of CRY_LABELS) {
+      own[id] = samples.filter((s) => s.label === id);
+      weights[id] = own[id].length + 1;
+    }
+    if (samples.length) {
+      evidence.push(t("{count} earlier cries of this baby", { count: samples.length }));
+    }
+    for (const fact of CARE_FACTS) {
+      const answer = fact.read(context);
+      if (!answer) {
+        continue;
       }
-    }
-
-    if (Number.isFinite(hoursSinceSleep) && hoursSinceSleep >= 0) {
-      if (hoursSinceSleep >= 2.0 && multipliers.sleepy !== undefined) {
-        multipliers.sleepy *= 1.32;
-        appliedNotes.push(t("Awake {hours}h: nudged Sleepy up", { hours: hoursSinceSleep.toFixed(1) }));
-      } else if (hoursSinceSleep <= 0.5 && multipliers.sleepy !== undefined) {
-        multipliers.sleepy *= 0.82;
+      for (const { id } of CRY_LABELS) {
+        const answers = own[id].map((s) => fact.read(s.context || {})).filter(Boolean);
+        const guess = (fact.usual[id] || fact.other)[answer];
+        weights[id] *= learnRate(answers.filter((a) => a === answer).length, answers.length, guess);
       }
+      evidence.push(fact.note(context));
     }
-
-    if (context.diaperWet === "yes" && multipliers.discomfort !== undefined) {
-      multipliers.discomfort *= 1.35;
-      appliedNotes.push(t("Wet diaper noted: nudged Discomfort up"));
+    for (const clueId of clueIds.filter((id) => SIGNS[id])) {
+      const sign = SIGNS[clueId];
+      for (const { id } of CRY_LABELS) {
+        const asked = own[id].filter((s) => Array.isArray(s.clues));
+        weights[id] *= learnRate(asked.filter((s) => s.clues.includes(clueId)).length, asked.length, sign.usual[id] || sign.other);
+      }
+      evidence.push(t(globalScope.CryPatternClues.getClue(clueId).name));
     }
-
-    return { multipliers, appliedNotes };
+    return { weights, evidence };
   }
 
   function normalizeScores(rawMap) {
@@ -273,101 +317,84 @@
     return normalizeScores(raw);
   }
 
-  function predictCry(featureVector, verifiedSamples, context, config) {
-    const minSamples = Math.max(1, Number(config && config.minSamplesPerLabel) || 3);
-    const minClarity = Math.min(0.9, Math.max(0.05, Number(config && config.matchClarity) || 0.25));
-
-    const eligibleLabels = {};
-    for (const sample of verifiedSamples) {
-      if (sample.verified && sample.label) {
-        eligibleLabels[sample.label] = (eligibleLabels[sample.label] || 0) + 1;
-      }
+  // Which earlier cries does this one sound like? Returns null unless sound has beaten luck for this baby.
+  // On 457 labelled cries from 221 babies, sound alone named the reason no better than chance, so it must earn its say.
+  function hearReason(featureVector, soundSamples, minSamples, faceFeatures) {
+    const counts = countLabels(soundSamples);
+    const labels = Object.keys(counts).filter((lbl) => counts[lbl] >= minSamples);
+    if (labels.length < MIN_REQUIRED_LABELS) {
+      return null;
     }
-    const readyLabels = Object.keys(eligibleLabels).filter((lbl) => eligibleLabels[lbl] >= minSamples);
-
-    if (readyLabels.length < MIN_REQUIRED_LABELS) {
-      return {
-        status: "cold_start",
-        suggestedLabel: null,
-        clarity: 0,
-        readyLabels,
-        labelCounts: eligibleLabels,
-        minSamplesPerLabel: minSamples,
-        minRequiredLabels: MIN_REQUIRED_LABELS,
-        reason:
-          t(
-            "Learning mode: record and confirm at least {min} cries in at least {labels} categories (e.g. Hungry & Sleepy) to unlock suggestions.",
-            { min: minSamples, labels: MIN_REQUIRED_LABELS }
-          )
-      };
+    const pool = soundSamples.filter((s) => labels.includes(s.label));
+    const selfCheck = runSelfCheck(pool, labels);
+    if (!selfCheck.proven) {
+      return null;
     }
+    const sound = scoreSound(featureVector, pool, labels);
+    const face = scoreFace(faceFeatures, pool, labels, minSamples);
+    const score = (lbl) => (face ? (1 - FACE_WEIGHT) * sound[lbl] + FACE_WEIGHT * face[lbl] : sound[lbl]);
+    const [top, second] = labels.map((lbl) => ({ label: lbl, score: score(lbl) })).sort((a, b) => b.score - a.score);
+    // 0 = an even split between the reasons, 1 = only one fits.
+    const clarity = (top.score - 1 / labels.length) / (1 - 1 / labels.length);
+    if (clarity < MIN_CLARITY || top.score - second.score < MIN_CONFIDENCE_MARGIN) {
+      return null;
+    }
+    // How much a sound match is worth: its hit rate, pulled towards luck while there are few cries.
+    const luck = selfCheck.guess / selfCheck.total;
+    const hitRate = (selfCheck.right + 6 * luck) / (selfCheck.total + 6);
+    return { label: top.label, weight: hitRate / (1 - hitRate) / (luck / (1 - luck)), selfCheck };
+  }
 
-    // Score strictly across categories that have reached the minimum sample count.
-    const trainingPool = verifiedSamples.filter(
-      (s) => s.verified && readyLabels.includes(s.label) && Array.isArray(s.features)
+  // Chance of every reason for this cry. Suggests one only when it reaches config.minProbability.
+  // config.soundSamples: the cries whose sound may be compared (default: all verified ones).
+  function predictCry(featureVector, samples, context, config) {
+    const usable = (list) => list.filter((s) => s.verified && LABEL_MAP[s.label]);
+    const minSamples = Math.max(1, Number(config.minSamplesPerLabel) || 3);
+    const minProbability = Math.min(MAX_PROBABILITY, Math.max(0.5, Number(config.minProbability) || 0.75));
+
+    const { weights, evidence } = weighFacts(usable(samples), context || {}, config.clues || []);
+    const heard = hearReason(
+      featureVector,
+      usable(config.soundSamples || samples).filter((s) => Array.isArray(s.features)),
+      minSamples,
+      config.faceFeatures
     );
-    const acousticScores = scoreSound(featureVector, trainingPool, readyLabels);
+    if (heard) {
+      weights[heard.label] *= heard.weight;
+      evidence.push(
+        t("Sounds like earlier \"{name}\" cries (right {right} of {total} times in the self-check)", {
+          name: getLabelName(heard.label),
+          right: heard.selfCheck.right,
+          total: heard.selfCheck.total
+        })
+      );
+    }
 
-    const faceScores = scoreFace(
-      config && config.faceFeatures,
-      trainingPool,
-      readyLabels,
-      minSamples
+    const shares = normalizeScores(weights);
+    const ranked = CRY_LABELS.map(({ id }) => ({ label: id, name: getLabelName(id), probability: shares[id] })).sort(
+      (a, b) => b.probability - a.probability
     );
-
-    const { multipliers, appliedNotes } = computeContextMultipliers(readyLabels, context);
-    if (faceScores) {
-      appliedNotes.push(t("Face compared with this baby's earlier faces"));
+    if (ranked[0].probability > MAX_PROBABILITY) {
+      const shrink = (1 - MAX_PROBABILITY) / (1 - ranked[0].probability);
+      ranked.forEach((r, i) => (r.probability = i ? r.probability * shrink : MAX_PROBABILITY));
     }
-    const fusedRaw = {};
-    for (const lbl of readyLabels) {
-      const senses = faceScores
-        ? (1 - FACE_WEIGHT) * acousticScores[lbl] + FACE_WEIGHT * faceScores[lbl]
-        : acousticScores[lbl];
-      fusedRaw[lbl] = senses * multipliers[lbl];
-    }
-    const finalScores = normalizeScores(fusedRaw);
-
-    const ranked = readyLabels
-      .map((lbl) => ({
-        label: lbl,
-        name: getLabelName(lbl),
-        finalScore: finalScores[lbl],
-        acousticScore: acousticScores[lbl]
-      }))
-      .sort((a, b) => b.finalScore - a.finalScore);
-
     const top = ranked[0];
-    const secondScore = ranked.length > 1 ? ranked[1].finalScore : 0;
-    const margin = top.finalScore - secondScore;
-    // 0 = no better than an even split between the labels, 1 = only one label fits.
-    // A raw score cannot be used here: with two labels the winner always has at least half.
-    const even = 1 / readyLabels.length;
-    const clarity = (top.finalScore - even) / (1 - even);
-
-    if (clarity < minClarity || margin < MIN_CONFIDENCE_MARGIN) {
-      return {
-        status: "low_confidence",
-        suggestedLabel: null,
-        clarity: Number(clarity.toFixed(3)),
-        margin: Number(margin.toFixed(3)),
-        ranked,
-        contextNotes: appliedNotes,
-        reason:
-          t("No clear match with earlier cries. Rather than guessing, please pick the real reason below to teach the app.")
-      };
-    }
-
+    const isSure = top.probability >= minProbability;
     return {
-      status: "suggested",
-      suggestedLabel: top.label,
-      suggestedName: top.name,
-      clarity: Number(clarity.toFixed(3)),
-      margin: Number(margin.toFixed(3)),
+      status: isSure ? "suggested" : "low_confidence",
+      suggestedLabel: isSure ? top.label : null,
+      probability: Number(top.probability.toFixed(3)),
+      minProbability,
       ranked,
-      contextNotes: appliedNotes,
-      comparedWith: trainingPool.length
+      evidence,
+      usedSound: Boolean(heard)
     };
+  }
+
+  // How often earlier suggestions made with a percentage turned out right.
+  function getTrackRecord(samples) {
+    const judged = samples.filter((s) => s.verified && s.suggestedLabel && typeof s.probability === "number");
+    return { total: judged.length, right: judged.filter((s) => s.suggestedLabel === s.label).length };
   }
 
   globalScope.CryPatternClassifier = {
@@ -375,6 +402,7 @@
     MIN_REQUIRED_LABELS,
     getLabelName,
     buildProfileModel,
-    predictCry
+    predictCry,
+    getTrackRecord
   };
 })(typeof window !== "undefined" ? window : globalThis);

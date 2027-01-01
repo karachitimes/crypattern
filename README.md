@@ -16,7 +16,7 @@ All files sit directly in the root directory so you can upload them to GitHub Pa
 - `cry-detector.js` — "Is this a baby crying?" using YAMNet (on device)
 - `face-reader.js` — Optional camera/video reading of lips, eyes and brows (on device)
 - `vendor/` — Third-party engines, about 25 MB; see `THIRD_PARTY_NOTICES.md`. **Upload this folder too.**
-- `classifier.js` — Per-baby distance-weighted k-NN + centroid matching + care context fusion
+- `classifier.js` — Chance of each reason: record, care facts, signs, and sound (k-NN + centroid) once proven
 - `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png` — Offline PWA shell and installable icons
 - `.nojekyll` — Ensures GitHub Pages serves static files directly
 
@@ -29,12 +29,13 @@ All files sit directly in the root directory so you can upload them to GitHub Pa
 6. Tap browser menu → **Install app / Add to Home screen**. After the first load, it runs offline.
 
 ## How It Works
-- **Stage 1 (Is it a baby's cry?):** YAMNet, on the device. A simple pitch-based gate takes over if it cannot load.
+- **Stage 1 (Is it a baby's cry?):** YAMNet, on the device. A simple pitch-based gate takes over if it cannot load. If it misses a cry, the parent can say "Yes, this was my baby crying" and the app carries on.
 - **Stage 2 (Acoustic Fingerprint):** Extracts 13 MFCC means, 13 MFCC standard deviations, median/std pitch (F0), voiced ratio, spectral centroid/bandwidth/rolloff/flatness, ZCR, and energy modulation.
 - **Multi-Infant Isolation:** Every baby gets a unique `profileId`. Logs, centroids, and feedback accuracy stay completely isolated per baby.
-- **Cold-Start Safety:** Refuses to guess until at least `N` verified cries exist in at least 2 categories (default: 3 cries each) and the match is clear enough.
-- **Honest Self-Check:** Tests the match on the baby's own saved cries and says so when it is no better than guessing.
-- **Context Fusion:** Gently combines acoustic matching with hours since last feed, wake window, wet diaper, and burping status.
+- **Percentages From the First Cry:** Every reason gets an estimated chance. One is suggested only from 75% (change it in **Settings**).
+- **What They Are Based On:** This baby's own record, hours since feed and sleep, diaper, burping, and visible signs. The starting rules in `classifier.js` are guesses based on common care advice; each saved cry replaces them a little.
+- **Sound Must Earn Its Say:** On 457 labelled cries from 221 babies (donateacry corpus), sound alone named the reason no better than chance. So sound changes the percentages only once a self-check on this baby's saved cries (at least 3 each for 2 reasons) beats luck.
+- **Track Record:** Next to a suggestion, the app shows how often its earlier ones were right.
 - **What Calmed the Baby:** Suggests one thing to try at a time and counts what really worked, from your own records.
 - **Tips as Hypotheses:** Popular claims such as the "five baby sounds" are unproven, so they never drive a suggestion. The app counts whether they come true for this baby (Fisher's exact test, 1% level).
 - **Backups:** Export portable JSON backups from **Settings** (raw audio blobs are excluded to keep backups small).

@@ -74,9 +74,9 @@
         </div>
 
         <div class="card">
-          <h2 class="card-title">2. Optional Care Context</h2>
+          <h2 class="card-title">2. Feeding, Sleep and Diaper</h2>
           <p class="card-subtitle">
-            Combine sound matching with feeding, sleep, and diaper timing to sharpen suggestions once enough examples are learned.
+            These facts matter most for the percentages. Fill in what you know.
           </p>
           <div class="form-grid">
             <div class="field">
@@ -113,6 +113,7 @@
         <div id="analysis-result-card" class="card" hidden>
           <h2 class="card-title">3. Detection &amp; Pattern Result</h2>
           <div id="analysis-status-banner" class="banner"></div>
+          <button id="confirm-cry-btn" class="btn btn-primary btn-full" type="button" style="margin-bottom: 12px;" hidden>Yes, this was my baby crying</button>
 
           <div class="metric-grid">
             <div class="metric-box">
@@ -290,18 +291,18 @@
         </div>
         <div class="field">
           <label for="setting-min-samples">
-            Minimum verified cries per label to unlock suggestions:
+            Saved cries needed per reason before sounds are compared:
             <span id="val-min-samples" class="range-value">3</span>
           </label>
           <input id="setting-min-samples" type="range" min="2" max="10" step="1" value="3">
         </div>
         <div class="field">
           <label for="setting-confidence">
-            How clear a match must be:
-            <span id="val-confidence" class="range-value">25%</span>
+            Suggest a reason only from this chance:
+            <span id="val-confidence" class="range-value">75%</span>
           </label>
-          <input id="setting-confidence" type="range" min="10" max="70" step="5" value="25">
-          <span class="muted">Higher means fewer but clearer suggestions. This is not the chance of being right.</span>
+          <input id="setting-confidence" type="range" min="50" max="95" step="5" value="75">
+          <span class="muted">Below this chance the app shows the percentages but does not pick a reason.</span>
         </div>
 
         <div class="toggle-row">
@@ -342,7 +343,7 @@
           Stage 1: YAMNet baby-cry detector on this device, with a pitch-based gate as fallback.<br>
           Stage 2: 35-feature acoustic fingerprint (13 MFCC means/stds, F0 pitch, spectral &amp; rhythm metrics).<br>
           Face (optional): MediaPipe Face Landmarker, on this device. Camera pictures are measured and discarded, never saved.<br>
-          Model: Per-baby distance-weighted k-NN + centroid matching + care context fusion.<br>
+          Percentages: this baby's record, care times and visible signs. Sound counts only after it beats guessing for this baby.<br>
           Note: CryPattern is an observational parenting aid — not a medical device.
         </p>
       </div>
